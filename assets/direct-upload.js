@@ -10,7 +10,7 @@
   const get = id => document.getElementById(id);
   const field = key => get('upload-' + key);
   const totalSize = files => files.reduce((sum, file) => sum + file.size, 0);
-  const humanSize = bytes => (bytes / (1024 * 1024)).toFixed(1).replace('.', ',') + ' МБ';
+  const humanSize = bytes => bytes < 1024 ? bytes + ' Б' : bytes < 1048576 ? Math.ceil(bytes / 1024) + ' КБ' : (bytes / 1048576).toFixed(1).replace('.', ',') + ' МБ';
   let endpoint = '';
   try {
     const url = new URL((document.querySelector('meta[name="fotomag-upload-api"]')?.content || '').trim());
@@ -310,7 +310,7 @@
       accept(attempt, answer); void pollStatus(attempt);
     } catch (error) {
       const receipt = attempt.created?.receipt || '';
-      if (state.cancelled) status(attempt.submitStarted ? 'Сейчас сервер уже мог принять ' + receipt + '. Проверяем статус.' : 'Передача остановлена. ' + receipt);
+      if (state.cancelled) status(attempt.submitStarted ? 'Сервер уже мог принять ' + receipt + '. Проверяем статус.' : 'Передача остановлена. ' + receipt);
       else status((error?.message || 'Ошибка передачи.') + ' ' + receipt, true);
       if (attempt.submitStarted) void pollStatus(attempt);
     } finally { state.sending = false; controls(); }
@@ -366,10 +366,11 @@
     if (event.target.id === 'upload-files') {
       if (event.type !== 'change' || !event.target.files.length) return;
       state.files.push(...event.target.files);
+      updateFiles();
     }
     state.dirty = true; snapshot(); saveDraft();
     if (event.target.id === 'upload-format' || event.target.id === 'upload-kind') { rememberChoice(); updateKindChoices(); }
-    updateFiles(); controls();
+    controls();
   };
   document.addEventListener('change', inputChanged); document.addEventListener('input', inputChanged);
   document.addEventListener('submit', event => { if (event.target.id === 'direct-upload-form') { event.preventDefault(); void send(event.target); } });

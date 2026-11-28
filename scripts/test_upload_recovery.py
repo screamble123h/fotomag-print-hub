@@ -73,6 +73,7 @@ def check(browser, root=ROOT):
     assert len(delayed) == 1 and calls == 2
     delayed.pop().fulfill(content_type="application/javascript", body=(root / "assets/direct-upload.js").read_bytes())
     expect(page.locator(".upload-file-name")).to_have_text(files["name"])
+    expect(page.locator(".upload-file-size")).to_have_text(f"{len(PNG)} Б")
     expect(page.locator("#upload-kind")).to_have_value("id450")
     expect(page.locator("#upload-comment")).to_have_value("")
     page.locator("#upload-comment").fill("Два экземпляра")
@@ -116,12 +117,15 @@ def check(browser, root=ROOT):
         other = {**files, "name": "лишний.png"}
         page.locator("#upload-files").set_input_files([other, files])
         expect(page.locator("#upload-file-list li")).to_have_count(3)
+        # A pending change event fires on blur between pointerdown and click.
+        page.locator("#print-documents-copies").fill("3")
+        expect(page.locator("#print-documents-copies")).to_be_focused()
         page.get_by_role("button", name="Удалить лишний.png").click()
         expect(page.locator("#upload-file-list li")).to_have_count(2)
         page.locator("#upload-consent").check()
         page.locator("#upload-submit").click()
         expect(page.locator("#upload-status")).to_contain_text("FM-TEST-3")
-        assert creates[2]["print_options"] == {"color": "mono", "copies": 2}
+        assert creates[2]["print_options"] == {"color": "mono", "copies": 3}
         assert creates[2]["comment"].endswith("\nДвумя стопками")
         assert [item["name"] for item in creates[2]["files"]] == [files["name"], files["name"]]
         assert [body for _, body in puts[-2:]] == [PNG, PNG]

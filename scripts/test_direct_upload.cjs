@@ -320,7 +320,7 @@ async function prepare(f, files = [file('нейтральный.jpg'), file('д�
     const f = fixture({fetch:({path, submitCount}) => path.endsWith('/submit') && submitCount === 1 ? HANG : undefined}); await prepare(f);
     f.submit(); await flush(); f.api.cancel(); await flush();
     assert.equal(f.requests.find(r => r.path.endsWith('/submit')).aborted, true);
-    assert.match(f.api.getState().status, /сервер уже мог принять/); assert.equal(f.api.newOrder(), false);
+    assert.match(f.api.getState().status, /сервер уже мог принять/i); assert.equal(f.api.newOrder(), false);
     f.submit(); await flush(); assert.equal(f.api.getState().received, true); assert.equal(f.requests.filter(r => r.path === '/api/orders').length, 1); assert.equal(f.puts.length, 2);
     f.api.newOrder();
     console.log('PASS cancellation during submit never claims server deletion and retries same order');

@@ -235,6 +235,8 @@ def check_upload_ui(page, url):
     assert any(part in note for part in
                ("готовится к запуску", "Прямая отправка работает при подключении", "Проверяем защищённое соединение", "Нет связи с приёмником", "Приём пока закрыт")), note
     expect(page.locator("#upload-files")).to_have_attribute("multiple", "")
+    expect(page.locator("#upload-types")).to_have_text("JPG, PNG, WebP, HEIC/HEIF, PDF, DOCX и XLSX")
+    expect(page.locator("#upload-files-summary")).to_contain_text("100 МБ")
     expect(page.locator(".upload-heading")).to_have_text(["Услуга и материалы", "Связь и пожелания"])
     expect(page.locator(".upload-service-choice")).to_have_count(3)
     expect(page.locator('[data-upload-choice="photos"]')).to_have_attribute("aria-pressed", "true")
