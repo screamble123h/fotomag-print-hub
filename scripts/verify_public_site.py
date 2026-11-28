@@ -4,12 +4,20 @@ from pathlib import Path
 from html.parser import HTMLParser
 from urllib.parse import urlsplit
 import json,re,sys
+from consent_revision import check_consent
+from release_assets import asset_url, update
 ROOT=Path(__file__).resolve().parents[1]
 HTML=ROOT/'index.html'
 CSS=ROOT/'assets/app-shell.css'
 JS=ROOT/'assets/app-shell.js'
 UPLOAD_JS=ROOT/'assets/direct-upload.js'
 errors=[]
+if update(ROOT):
+    errors.append('Asset versions are stale; run scripts/release_assets.py --write')
+try:
+    check_consent(ROOT)
+except ValueError as error:
+    errors.append(str(error))
 for f in (HTML,CSS,JS,UPLOAD_JS,ROOT/'assets/fotomag_logo_official.svg',ROOT/'assets/FotoMag_FACADE_APPROVED_web.webp',ROOT/'site.webmanifest'):
     if not f.exists():errors.append('Required asset missing: '+str(f.relative_to(ROOT)))
 if errors:
@@ -36,6 +44,13 @@ required_links={
  'quick-bot-max':'https://max.ru/id180904019369_bot',
  'quick-bot-tg':'https://t.me/fotomag_orders_bot',
 }
+client_scripts = ['assets/app-shell.js']
+if (ROOT/'sw.js').is_file():
+    client_scripts = ['assets/print-options.js', 'assets/order-session.js', 'assets/app-shell.js', 'assets/client-tools.js']
+missing_scripts = [name for name in client_scripts if not (ROOT/name).is_file()]
+if missing_scripts:
+    sys.exit('Missing required client scripts: ' + ', '.join(missing_scripts))
+approved_scripts = [asset_url(ROOT, name) for name in client_scripts]
 class Auditor(HTMLParser):
     def __init__(self):
         super().__init__(convert_charrefs=True)
@@ -47,7 +62,7 @@ class Auditor(HTMLParser):
             if name.lower()=='style':errors.append('Inline style detected')
         if tag=='script':
             self.scripts.append(a)
-            if not (a.get('src') == 'assets/app-shell.js?v=1128b' or (a.get('type')=='application/ld+json' and not a.get('src'))):errors.append('Unexpected script tag')
+            if not (a.get('src') in approved_scripts or (a.get('type')=='application/ld+json' and not a.get('src'))):errors.append('Unexpected script tag')
         if tag=='form' and (a.get('id')!='direct-upload-form' or 'action' in a):
             errors.append('Unknown HTML form / unexpected form action')
         if tag in ('iframe','object','embed','base'):
@@ -63,7 +78,7 @@ class Auditor(HTMLParser):
         if tag=='a':
             href=a.get('href','')
             self.links.append(a)
-            if href.startswith('#') or href in ('privacy.html', 'privacy.html#consent'):pass
+            if href.startswith('#') or href in ('privacy.html', 'privacy.html#consent', 'souvenirs.html#gift-request', 'mugs.html?resume=1'):pass
             elif href.startswith('tel:'):
                 if href!='tel:+79124665090':errors.append('Unexpected telephone destination')
             elif href.startswith('mailto:'):
@@ -71,7 +86,7 @@ class Auditor(HTMLParser):
                 if '\n' in href or '\r' in href:errors.append('Unsafe email link')
             else:
                 u=urlsplit(href)
-                if href != store_2gis and (u.scheme!='https' or u.hostname not in allowed_hosts or u.username or u.password):errors.append('Unapproved URL host / scheme')
+                if href not in (store_2gis, store_2gis + '/tab/reviews') and (u.scheme!='https' or u.hostname not in allowed_hosts or u.username or u.password):errors.append('Unapproved URL host / scheme')
             if a.get('target')=='_blank' and not all(x in a.get('rel','').split() for x in ('noopener','noreferrer')):
                 errors.append('Unsafe new tab link')
 a=Auditor();a.feed(html)
@@ -84,6 +99,22 @@ for name in ('photos','id450','documents','upload','studio','shop','personal','b
 for key,url in required_links.items():
     links=[x['href'] for x in a.links if x.get('id')==key]
     if not links or any(h!=url for h in links):errors.append('Critical link mismatch: '+key)
+if (ROOT/'sw.js').is_file():
+    review_urls = {'Яндекс Карты':'https://yandex.com/maps/org/fotomag/1005628718/reviews/?lang=ru',
+                   '2ГИС':store_2gis + '/tab/reviews'}
+    for provider, url in review_urls.items():
+        for action in ('Читать отзывы', 'Оставить отзыв'):
+            label = action + ' о FotoMag — ' + provider
+            actions = [row for row in a.links if row.get('aria-label') == label]
+            if len(actions) != 1 or actions[0].get('href') != url:
+                errors.append('Review destination mismatch: ' + label)
+    for name in client_scripts:
+        if name == 'assets/app-shell.js':
+            continue
+        code = (ROOT/name).read_text(encoding='utf-8')
+        if any(mark in code for mark in ('innerHTML','eval(','new Function(','document.write(',
+                                          'XMLHttpRequest','fetch(','localStorage','document.cookie')):
+            errors.append('Unexpected browser capability in ' + name)
 # Check the HTML also preserves service discovery routes in its nonexecutable templates.
 for s in ('Фото на документы','450 ₽','35 ₽','55 ₽','750 ₽','850 ₽','35×45','8 шт.','3×4','6 шт.','4×6','4 шт.','любом фоне','Белый фон','Ровные плечи','В разработке','Не показываем неподтверждённые'):
     if s not in html:errors.append('Expected service text missing: '+s)
@@ -107,12 +138,13 @@ csp=a.meta.get('content-security-policy','')
 for keyword in ("default-src 'none'","script-src 'self'","style-src 'self'","object-src 'none'","form-action 'none'","base-uri 'none'"):
     if keyword not in csp:errors.append('CSP is too broad: '+keyword)
 if 'unsafe-inline' in csp or 'unsafe-eval' in csp:errors.append('Unsafe CSP keyword')
-if not any(x.get('href')=='assets/app-shell.css?v=1128b' and x.get('rel')=='stylesheet' for x in a.css):errors.append('Self-hosted stylesheet missing')
-if not any(x.get('href')=='assets/home-v5.css?v=1128b' and x.get('rel')=='stylesheet' for x in a.css):errors.append('Versioned home stylesheet missing')
+if not any(x.get('href')==asset_url(ROOT,'assets/app-shell.css') and x.get('rel')=='stylesheet' for x in a.css):errors.append('Self-hosted stylesheet missing')
+if not any(x.get('href')==asset_url(ROOT,'assets/home-v5.css') and x.get('rel')=='stylesheet' for x in a.css):errors.append('Versioned home stylesheet missing')
 if not any(x.get('href')=='site.webmanifest' for x in a.css):errors.append('PWA manifest missing')
 if not any(x.get('href')=='assets/fotomag_logo_official.svg' and x.get('rel')=='icon' for x in a.css):errors.append('Official favicon missing')
-if len(a.scripts)!=2:errors.append('Unexpected initial script count')
-if "assets/direct-upload.js?v=1128b" not in js:errors.append('Lazy-loaded upload handler route missing')
+if len(a.scripts)!=1+len(approved_scripts) or [tag['src'] for tag in a.scripts if 'src' in tag]!=approved_scripts:
+    errors.append('Unexpected initial scripts or load order')
+if asset_url(ROOT,'assets/direct-upload.js') not in js:errors.append('Lazy-loaded upload handler route missing')
 if 'innerHTML' in js or 'eval(' in js or 'new Function(' in js or 'document.write(' in js:errors.append('Unsafe dynamic executable HTML')
 if any(x in upload_js for x in ('innerHTML','eval(','new Function(','document.write(','localStorage','sessionStorage','document.cookie')):errors.append('Forbidden browser capability in upload script')
 if any(x in js for x in ('XMLHttpRequest','localStorage','sessionStorage','fetch(')):errors.append('Unexpected data transfer/storage capability')
@@ -146,9 +178,6 @@ elif api_meta.group(1):
         errors.append('Client consent must link to the published privacy page')
     if privacy.is_file():
         policy=privacy.read_text(encoding='utf-8')
-        approved_version = re.search(r'data-consent-version="([0-9]{4}-[0-9]{2}-[0-9]{2}(?:-v[1-9][0-9]*)?)"', html)
-        if not approved_version or approved_version.group(0) not in policy:
-            errors.append('Form must match the approved consent revision')
         if any(mark in policy for mark in ('[заполнить','[указать','[ФИО','PLACEHOLDER','TODO_PRIVACY')):
             errors.append('Privacy page still contains placeholders')
 else:

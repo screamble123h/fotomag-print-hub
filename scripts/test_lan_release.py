@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Offline LAN-release regression tests; no Docker, network or production paths."""
 import json
+import shutil
 from pathlib import Path
 import tempfile
 import unittest
@@ -85,6 +86,10 @@ class ScopedReleaseTests(unittest.TestCase):
         (self.source / "index.html").write_bytes(
             b'<meta content="" name="fotomag-upload-api"/><meta content="connect-src \'none\'"/>'
         )
+        with (self.source / "index.html").open("ab") as index:
+            index.write(b'<input id="upload-consent" name="consent" required type="checkbox" data-consent-version="2026-11-26">'
+                        b'<a href="privacy.html"></a><a href="privacy.html#consent"></a>')
+        (self.source / "privacy.html").write_bytes(b'<section id="consent" data-consent-version="2026-11-26"></section>')
         (self.source / "assets").mkdir()
         (self.source / "assets" / "app.js").write_bytes(b"'use strict';")
         self.names = sorted([*release.ROOT_FILES, "assets/app.js"])
@@ -171,7 +176,73 @@ class ScopedReleaseTests(unittest.TestCase):
         self.assertEqual((self.active / "index.html").read_bytes(), b"active previous release")
         state = json.loads((self.control / "state.json").read_text())
         self.assertEqual(state["phase"], "activation_failed_restored")
-        self.caddy.assert_any_call(NEW, "reload", "rollback.Caddyfile")
+        self.caddy.assert_any_call(NEW, "reload", "recovery.Caddyfile")
+
+    def simulate_https(self, path, limit):
+        if path == "/":
+            content = (release.static_path(release.static_root(self.live.read_bytes())) / "index.html").read_bytes()
+        elif path == "/api/health":
+            content = b'{"accepting_uploads":true}'
+        else:
+            self.fail("Unexpected URL " + path)
+        return content, len(content)
+
+    def activate(self):
+        self.prepare()
+        release.activate(NEW, self.control, self.destination)
+        self.caddy.reset_mock()
+
+    def verify_rollback(self):
+        with patch.object(release, "get_https", side_effect=self.simulate_https) as https:
+            result = release.rollback(NEW, self.control, self.destination)
+        self.assertEqual(result["status"], "original_configuration_verified")
+        self.assertEqual(result["old_static_root"], OLD_ROOT)
+        self.assertEqual(self.live.read_bytes(), self.original)
+        self.assertEqual(self.caddy.call_args_list, [call(NEW, "validate", "recovery.Caddyfile"),
+                                                     call(NEW, "reload", "recovery.Caddyfile")])
+        self.assertEqual([c.args[0] for c in https.call_args_list], ["/", "/api/health"])
+        self.assertTrue((self.mount / "releases" / (".rollback-" + NEW) / "recovery.Caddyfile").is_file())
+
+    def test_corrupt_new_release_preserves_later_order_and_queue(self):
+        self.activate()
+        (self.destination / "assets" / "app.js").write_bytes(b"damaged")
+        queue = self.base / "queue.json"
+        order = self.base / "orders" / "new" / "original"
+        order.parent.mkdir(parents=True)
+        queue.write_bytes(b"new entry after switch")
+        order.write_bytes(b"neutral new file")
+        self.verify_rollback()
+        self.assertEqual(queue.read_bytes(), b"new entry after switch")
+        self.assertEqual(order.read_bytes(), b"neutral new file")
+        self.assertIn("candidate_damaged_before_rollback", (self.control / "events.jsonl").read_text())
+
+    def test_missing_new_release(self):
+        self.activate()
+        shutil.rmtree(self.destination)
+        self.verify_rollback()
+
+    def test_corrupt_rollback_config_refused_before_switch(self):
+        self.activate()
+        (self.control / "backup" / "Caddyfile").write_bytes(b"damaged")
+        with self.assertRaisesRegex(release.ReleaseError, "backup changed"):
+            release.rollback(NEW, self.control, self.destination)
+        self.caddy.assert_not_called()
+        self.assertEqual(release.static_root(self.live.read_bytes()), f"/srv/site/releases/{NEW}")
+
+    def test_corrupt_backup_asset_refused_before_switch(self):
+        self.activate()
+        (self.control / "backup" / "site" / "index.html").write_bytes(b"damaged")
+        with self.assertRaisesRegex(release.ReleaseError, "backup checksum"):
+            release.rollback(NEW, self.control, self.destination)
+        self.caddy.assert_not_called()
+
+    def test_lan_preparation_checks_final_consent_before_publication(self):
+        (self.source / "privacy.html").write_bytes(b'<section id="consent" data-consent-version="2026-11-27"></section>')
+        with self.assertRaisesRegex(release.ReleaseError, "consent revision"):
+            self.prepare()
+        self.assertEqual(self.live.read_bytes(), self.original)
+        self.assertFalse(self.destination.exists())
+        self.caddy.assert_not_called()
 
 
 if __name__ == "__main__":

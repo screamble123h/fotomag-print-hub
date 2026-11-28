@@ -1,76 +1,72 @@
-/* FotoMag V6: approved first design */
-.fm-head{display:block;min-height:0;padding:30px 15px 15px;background:#151515;color:#fff}
-.fm-brand-row{display:grid;grid-template-columns:140px minmax(0,1fr);align-items:center;gap:12px}
-.fm-head .brand-img{width:140px;max-width:100%;height:70px;object-fit:contain;object-position:left center}
-.fm-brand-motto{border-left:1px solid #c5ae4c;padding:4px 0 4px 12px;font-size:16px;line-height:1.22;font-weight:900}
-.fm-head-address{display:flex;align-items:center;gap:6px;color:white;border:0;background:transparent;padding:5px 0 0;margin:7px 0 0;font-size:13px;text-align:left;font-weight:850}
-.fm-head-address span{font-size:18px}
-.fm-head-hours{font-size:12px;line-height:1.4;color:#eee8d5;margin:2px 0 13px;font-weight:700}
-.fm-head-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
-.fm-head .fm-call,.fm-head .fm-wifi{display:flex;justify-content:center;align-items:center;gap:6px;min-height:48px;min-width:0;padding:8px 6px;border-radius:12px;border:1px solid #d4aa34;font-size:13px;line-height:1.2;font-weight:900;text-align:center}
-.fm-head .fm-call{background:#ffda44;color:#171717;box-shadow:0 3px 0 #a48a34}
-.fm-head .fm-wifi{background:#292824;color:#fff;box-shadow:0 3px 0 #060606}
-.fm-head .fm-call span{font-size:20px}
-.fm-head .fm-wifi svg{width:21px;height:21px;flex:0 0 21px;color:#ffdd45}
-.fm-head .fm-call:active,.fm-head .fm-wifi:active{transform:translateY(3px);box-shadow:none}
-.fm-home{padding-top:14px}
-.fm-home>h1{font-size:clamp(24px,6.6vw,30px);line-height:1.16;letter-spacing:-.04em;font-weight:950;text-align:center;margin:4px 0 15px}
-.fm-bot-panel{background:#22211f;color:#fff;border:1px solid #35322b;border-radius:18px;padding:10px;margin:0 0 14px;box-shadow:0 5px 0 #b89b32}
-.fm-bot-panel #bot-primary-cta{background:transparent;border:0;box-shadow:none;width:100%;min-height:58px;padding:9px 6px;margin:0 0 8px;border-radius:11px}
-.fm-bot-panel #bot-primary-cta:hover{background:#3a3833}
-.fm-bot-panel #bot-primary-cta h3{font-size:19px;line-height:1.2}
-.fm-bot-panel #bot-primary-cta p{font-size:12px}
-.fm-bot-panel .quick-bots{grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin:0}
-.fm-bot-panel .quick-bot{flex-direction:column;min-width:0;gap:4px;padding:7px 2px;min-height:59px;font-size:12px;line-height:1.12;border-radius:11px}
-.fm-bot-panel .quick-bot b{display:grid;place-items:center;min-width:31px;min-height:23px;font-size:12px}
-.social-contact{margin:0 0 23px;padding:11px 10px 12px;background:linear-gradient(135deg,#fff0aa,#ffda45);border-color:#dec056;box-shadow:0 5px 0 #baa042}
-.social-contact__title{font-size:11px;font-weight:900;letter-spacing:.07em;text-transform:uppercase;margin:0 0 8px;color:#514122}
-#quick-personal.fm-direct-trigger{display:flex;grid-column:auto;align-items:center;gap:10px;width:100%;height:auto;min-height:62px;padding:9px;background:#fff;color:#171717;text-align:left;border:1px solid #d9be5a;border-radius:13px;box-shadow:0 3px 0 #b89b42}
-.fm-direct-icon{width:40px;height:40px;flex:0 0 40px;display:grid;place-items:center;background:#151515;color:#ffdb46;border-radius:10px;font-size:24px}
-.fm-direct-caption{flex:1;min-width:0;display:flex;flex-direction:column}
-.fm-direct-caption strong{font-size:17px;font-weight:950;line-height:1.15}
-.fm-direct-caption small{font-size:11px;margin-top:4px}
-.fm-direct-arrow{font-size:22px}
-.social-contact__grid{grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-top:10px}
-.social-contact__button{min-height:76px;font-size:11.5px;padding:7px 2px;gap:6px}
-.social-contact__button--mail{background:linear-gradient(140deg,#f04440,#c91c27);color:#fff;box-shadow:0 4px 0 #98141f,0 7px 12px #0002}
-.social-contact__button--mail .social-contact__mark{background:#fff;color:#d51c2d;box-shadow:none;font-size:19px}
-.social-contact__note{font-size:11px;line-height:1.5;color:#514324;margin:11px 0 0}
-.fm-home .section-bar h2{font-size:21px}
-.fm-home .app-grid{gap:12px}
-.fm-home .app-tile:not(#quick-id-photo){height:148px}
-.fm-home .tile-title{font-size:15px;line-height:1.2}
-.fm-home .tile-subtitle{font-size:12px;line-height:1.35}
-.fm-home #quick-id-photo .tile-title{font-size:19px}
-.fm-home .fm-souvenirs{background:#fff0ab;border-color:#ddbf53;box-shadow:0 7px 0 #c1a53d,0 12px 17px #0001}
-.fm-home .fm-souvenirs .tile-icon{background:#fff8d8;font-size:24px}
-.fm-home #direct-upload-primary{width:100%;margin:23px 0 12px}
-.fm-home .hint{font-size:12px;line-height:1.55}
-#direct-email .choice-emoji{background:#df2e2d;color:white}
-.wifi-same-phone{font-size:13px;line-height:1.5;color:#514b3e;margin:9px 0}
-@media(max-width:360px){.fm-head{padding-left:11px;padding-right:11px}.fm-brand-row{grid-template-columns:122px minmax(0,1fr);gap:8px}.fm-head .brand-img{width:122px;height:64px}.fm-brand-motto{font-size:14px;padding-left:8px}.fm-head .fm-call,.fm-head .fm-wifi{font-size:12px;gap:4px}.fm-head .fm-wifi svg{width:18px;height:18px;flex-basis:18px}.fm-bot-panel .quick-bots{gap:5px}.social-contact__grid{gap:4px}.social-contact__button{font-size:10.5px}.fm-direct-caption strong{font-size:16px}.fm-home .app-tile:not(#quick-id-photo){height:153px}}
-@media(max-width:310px){.fm-brand-row{grid-template-columns:103px minmax(0,1fr)}.fm-head .brand-img{width:103px}.fm-brand-motto{font-size:12px}.social-contact__grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
-
-/* Readable customer controls and restored draft state. */
-.fm-head-address,.fm-head-hours,.fm-head .fm-call,.fm-head .fm-wifi{font-size:.875rem}
-.fm-bot-panel #bot-primary-cta p,.fm-bot-panel .quick-bot,.social-contact__button{font-size:.875rem}
-.social-contact__note,.upload-small,.sheet-note,.wifi-same-phone,.wifi-qr-label{font-size:.875rem;line-height:1.5}
-.fm-head .fm-wifi{padding:10px 8px}
-.fm-head .brand-img{object-fit:contain;height:auto;min-height:70px}
-.prepared-order{display:block;width:100%;box-sizing:border-box;min-height:7rem;font:inherit;line-height:1.5;padding:12px;border:1px solid #bdbdbd;border-radius:12px;resize:vertical;background:#fff;color:#161616}
+/* Client pages use the yellow from the approved web logo and local Manrope. */
+:root{--yellow:#fed33c;--ink:#151515;--muted:#51555a;--line:#d8dadd;--surface:#f4f5f6;--edge:clamp(1rem,4vw,3rem)}
 [hidden]{display:none!important}
-#upload-cancel,#upload-new{width:100%;min-height:46px;margin-top:10px;font-size:1rem}
-#upload-cancel{border:1px solid #777;background:#fff;color:#222}
-.direct-upload-form :disabled{cursor:default}
-.wifi-creds strong{user-select:text}
-@media(max-width:380px){.fm-brand-row{grid-template-columns:120px minmax(0,1fr);gap:9px}.fm-brand-motto{font-size:1rem;padding-left:9px}.fm-head .brand-img{width:120px}.fm-head-actions{gap:6px}}
-
-.fm-head .fm-wifi span{white-space:normal;overflow-wrap:anywhere;min-width:0;line-height:1.25}
-
-.fm-head-actions{grid-template-columns:repeat(auto-fit,minmax(min(100%,9rem),1fr))}
-.fm-head .fm-call{flex-wrap:wrap}
-.fm-bot-panel .quick-bots{grid-template-columns:repeat(auto-fit,minmax(min(100%,5.75rem),1fr))}
-.fm-bot-panel .quick-bot span,.social-contact__button span{overflow-wrap:anywhere;min-width:0}
-.social-contact__grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,4rem),1fr))}
-
-#upload-format{display:block;width:100%;margin-top:6px;padding:12px;border:1px solid #b6b6b6;border-radius:10px;background:#fff;color:#171717;font:inherit}
+body{background:white;color:var(--ink);font-family:Manrope,Arial,sans-serif;font-size:1rem;line-height:1.5}
+#screen-scroll{height:100dvh;background:white;overflow:auto;scroll-padding:12px 0 88px}
+.fm-head,.fm-home{max-width:1170px;margin-inline:auto;padding-inline:var(--edge)}
+.fm-head{display:flex;align-items:center;flex-wrap:wrap;gap:1rem 2rem;padding-block:1rem;border-bottom:1px solid var(--line)}
+.fm-brand-row{display:flex;align-items:center;gap:1rem;max-width:100%}
+.fm-brand-row .brand-img{width:7.5rem;height:4.15rem;flex:none;object-fit:contain;object-position:center;border-radius:.65rem;background:#151515;padding:.36rem .7rem}
+.fm-brand-motto{max-width:11rem;font-size:1rem;font-weight:750;line-height:1.25}
+.fm-head-address,.fm-head-actions a,.fm-head-actions button,.text-link,.site-foot button,.site-foot a,.site-foot summary{font:inherit;font-weight:700;color:inherit;min-height:44px;cursor:pointer}
+.fm-head-address,.text-link,.site-foot button{border:0;background:none;padding:0;text-align:left}
+.head-address{margin-left:auto}.fm-head-address{text-decoration:underline;text-underline-offset:.22em}
+.fm-head-hours{margin:0;font-size:.875rem;color:var(--muted)}
+.fm-head-actions{display:flex;gap:.5rem;flex-wrap:wrap}
+.fm-head-actions a,.fm-head-actions button{display:inline-flex;justify-content:center;align-items:center;gap:.4rem;padding:.55rem .85rem;border:1px solid var(--line);border-radius:.6rem;background:white}
+.fm-head-actions .fm-call{background:var(--yellow);border-color:var(--yellow)}
+.fm-wifi svg{width:1.2rem;height:1.2rem}
+.fm-home{padding-block:1rem 5.5rem}
+.fm-bot-panel,.quick-bots,.draft-links,.site-foot{display:flex;align-items:center;flex-wrap:wrap;gap:.5rem}
+.fm-bot-panel{border-bottom:1px solid var(--line);padding-bottom:1rem}
+.fm-bot-panel button,.fm-bot-panel a,.draft-links>*{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:.45rem .8rem;border-radius:.6rem;font:inherit;font-size:.875rem;font-weight:750}
+.fm-bot-panel button{border:0;background:var(--surface);color:var(--ink)}
+#quick-personal{margin-left:auto;text-decoration:underline;text-underline-offset:.2em;background:white}
+.fm-bot-panel .quick-bots{display:flex;margin:0}
+.fm-bot-panel .quick-bot,#quick-mail,.social-contact__button{border:0;box-shadow:none!important;color:white}
+#quick-bot-vk,.social-contact__button--vk{background:#1459a7}
+#quick-bot-max,.social-contact__button--max{background:#6042ad}
+#quick-bot-tg,.social-contact__button--tg{background:#066480}
+#quick-mail,.social-contact__button--mail{background:#a72830}
+.fm-home h1,.fm-home h2,.fm-home h3{letter-spacing:-.038em;color:var(--ink)}
+.fm-home h1{margin:clamp(1.25rem,4vw,3rem) 0 1.2rem;font-size:clamp(2rem,5vw,4rem);line-height:1.1}
+.fm-home h2{margin:0 0 .8rem;font-size:clamp(1.45rem,3.2vw,2.1rem);line-height:1.2}
+.fm-home .app-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:.75rem}
+.fm-home .app-grid .app-tile{display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-end;grid-column:auto;min-width:0;height:auto;min-height:9rem;padding:1.05rem;gap:.25rem;border:1px solid var(--line);border-radius:1rem;background:var(--surface);box-shadow:0 2px 4px #17191c0a;isolation:isolate}
+.fm-home .app-grid .tile-icon{position:static;display:grid;margin:0 0 .6rem;flex:0 0 2rem;width:2rem;height:2rem;align-self:flex-start;background:transparent;box-shadow:none;color:var(--ink)}
+.fm-home .app-grid .tile-title{font-size:clamp(1rem,1.65vw,1.32rem);line-height:1.25}
+.fm-home .app-grid .tile-subtitle{font-size:.875rem;line-height:1.45;margin:0;color:var(--muted)}
+.fm-home .app-grid #quick-print-photo{background:var(--yellow);border-color:#dcb638}
+.fm-home .app-grid #quick-souvenirs{background:white}
+.gift-photo{width:4.8rem;height:3.9rem;object-fit:contain;margin-bottom:.25rem}
+.fm-home .app-tile:hover{outline:1px solid #999;outline-offset:-1px}
+#direct-upload-primary,.draft-links>*{min-height:48px;width:auto;padding:.8rem 1rem;border:1px solid var(--line);border-radius:.7rem;font:inherit}
+#direct-upload-primary{display:flex;align-items:center;justify-content:space-between;gap:.65rem;flex-wrap:wrap;width:100%;margin:1rem 0 0;background:#191919;color:#fff;text-align:left}
+#direct-upload-primary span{font-size:.875rem;color:#f5df82}
+.draft-links>*{background:#fff3bc;color:var(--ink);margin-top:.7rem;font-weight:750}
+.reviews,.visit,.social-contact,.site-foot{margin:2.2rem 0 0}
+.review-grid,.visit{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem}
+.review-grid article,.visit{border:1px solid var(--line);border-radius:1rem;padding:1rem}
+.review-grid h3{margin:0;font-size:1.2rem}
+.review-grid a,.text-link,.review-links a{display:inline-flex;align-items:center;min-height:44px;color:#164982;text-decoration:underline;text-underline-offset:.18em;margin-right:.9rem}
+.reviews>p,.social-contact__note,.sheet-note,.upload-small{font-size:.875rem;color:var(--muted);line-height:1.5}
+.visit{align-items:center;background:var(--surface)}
+.visit img{width:100%;max-height:14rem;height:auto;object-fit:contain;border-radius:.55rem}
+.social-contact{padding:0;background:white;border:0;box-shadow:none}
+.social-contact__grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,5.5rem),1fr));max-width:38rem}
+.social-contact__button{min-height:44px;padding:.5rem;font-size:.9rem}
+.site-foot{gap:.3rem 1.3rem;border-top:1px solid var(--line);padding-block:1rem;color:var(--muted)}
+.site-foot a,.site-foot summary{align-content:center;text-decoration:underline}
+.site-foot details{flex-basis:100%}
+.dock{position:fixed;inset:auto 0 0;max-width:none;background:#fff;border-top:1px solid var(--line);border-radius:0;padding:.25rem max(var(--edge),calc((100% - 900px)/2)) max(.25rem,env(safe-area-inset-bottom));box-shadow:none}
+.dock-btn{min-height:44px;font-size:.875rem}
+.toast{position:fixed}
+.sheet{width:min(36rem,calc(100vw - 1rem))}
+.sheet-close{min-width:44px;min-height:44px}
+.sheet-copy,.sheet-steps p,.direct-upload-form :is(input,select,textarea){font-size:1rem}
+#upload-format,.prepared-order{width:100%;font:inherit;border:1px solid #777;border-radius:.55rem;padding:.65rem;color:var(--ink);background:white}
+.skip{position:fixed;top:-10rem;left:.4rem;z-index:20;background:white;color:black;padding:.7rem}.skip:focus{top:.3rem}
+:focus-visible{outline:3px solid #135c9c!important;outline-offset:2px}
+@media(max-width:700px){.fm-home .app-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.head-address{margin:0}.fm-head{gap:.65rem 1rem}.fm-head-actions{margin-left:auto}.review-grid,.visit{grid-template-columns:1fr}}
+@media(max-width:510px){.fm-brand-row{flex-basis:100%}.fm-head-actions{margin:0}.fm-home .app-grid .app-tile{padding:.75rem;min-height:8rem}.fm-bot-panel{gap:.25rem}#quick-personal{margin:0}.dock-btn{font-size:.8rem}.fm-bot-panel .quick-bots{flex:1 1 auto;gap:.25rem}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation:none!important;transition:none!important}}

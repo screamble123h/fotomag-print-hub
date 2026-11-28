@@ -6,6 +6,7 @@ its 24 kB cap includes cancellation, resumable attempts and receipt preservation
 """
 from pathlib import Path
 from html.parser import HTMLParser
+from urllib.parse import urlsplit
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -17,21 +18,43 @@ BUDGETS = {
     "assets/direct-upload.js": 24_000,
     "assets/fotomag_logo_official.svg": 10_000,
 }
+
+class InitialCode(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.paths = set()
+
+    def handle_starttag(self, tag, attrs):
+        fields = dict(attrs)
+        if tag == "script":
+            url = fields.get("src")
+        elif tag == "link" and fields.get("rel") == "stylesheet":
+            url = fields.get("href")
+        else:
+            return
+        if url:
+            parts = urlsplit(url)
+            name = parts.path
+            if parts.netloc or parts.scheme or not name.startswith("assets/") or ".." in Path(name).parts:
+                raise ValueError("Unexpected initial asset URL")
+            self.paths.add(name)
+
+
 errors = []
-total = 0
-initial_total = 0
+html = (ROOT / "index.html").read_text(encoding="utf-8")
+imports = InitialCode()
+imports.feed(html)
+initial = (set(BUDGETS) - {"assets/direct-upload.js"}) | imports.paths
+initial_total = sum((ROOT / name).stat().st_size for name in initial)
+total = sum((ROOT / name).stat().st_size for name in initial | {"assets/direct-upload.js"})
 for name, limit in BUDGETS.items():
     size = (ROOT / name).stat().st_size
-    total += size
-    if name != "assets/direct-upload.js":
-        initial_total += size
     if size > limit:
         errors.append(f"{name}: {size} exceeds {limit} bytes")
 if initial_total > 108_000:
     errors.append(f"Initial page assets total {initial_total} exceeds 108000 bytes")
 if total > 132_000:
     errors.append(f"All app assets total {total} exceeds 132000 bytes")
-html = (ROOT / "index.html").read_text(encoding="utf-8")
 css = (ROOT / "assets/app-shell.css").read_text(encoding="utf-8")
 if 'src="assets/FotoMag_FACADE_APPROVED_web.webp"' not in html or 'loading="lazy"' not in html:
     errors.append("Store photo must remain lazy")

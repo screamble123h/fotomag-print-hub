@@ -28,13 +28,17 @@ jobs:
       - name: Enforce lightweight mobile page budget
         run: python3 scripts/verify_performance_budget.py
       - name: Verify guarded LAN release and rollback selection
-        run: python3 scripts/test_lan_release.py
+        run: |
+          python3 scripts/test_lan_release.py
+          python3 scripts/test_probe_delivery.py
+          python3 scripts/test_release_assets.py
       - name: Check monitor against current public pages
         run: python3 scripts/test_monitor_site.py
       - name: Test request integrity and interrupted uploads
         run: |
           node scripts/test_mug_order.cjs
           node scripts/test_direct_upload.cjs
+          node scripts/test_print_options.cjs
       - name: Test smartphone navigation and disabled upload in Chrome
         run: |
           python3 -m venv "$RUNNER_TEMP/fotomag-browser"
@@ -42,3 +46,5 @@ jobs:
           "$RUNNER_TEMP/fotomag-browser/bin/python" scripts/test_personal_contacts.py
           "$RUNNER_TEMP/fotomag-browser/bin/python" scripts/test_souvenirs.py
           "$RUNNER_TEMP/fotomag-browser/bin/python" scripts/test_mugs.py
+          "$RUNNER_TEMP/fotomag-browser/bin/python" scripts/test_upload_recovery.py
+          "$RUNNER_TEMP/fotomag-browser/bin/python" scripts/test_storefront_pwa.py

@@ -41,10 +41,14 @@ const sequence=++uploadViewSequence;
 if(!uploadScriptPromise && !window.FotoMagDirectUpload) {
 uploadScriptPromise=new Promise((resolve, reject)=>{
 const script=document.createElement('script');
-script.src='assets/direct-upload.js?v=1128b';
+script.src='assets/direct-upload.js?v=4a4c9ea02f0c1d75';
 script.async=true;
-script.onload=()=>window.FotoMagDirectUpload ? resolve() : reject(new Error('Upload unavailable'));
-script.onerror=()=>reject(new Error('Upload script unavailable'));
+script.onload=()=>window.FotoMagDirectUpload ? resolve() : script.onerror();
+script.onerror=()=>{
+script.remove();
+uploadScriptPromise=null;
+reject(new Error('Upload unavailable'));
+};
 document.head.appendChild(script);
 });
 }
@@ -53,8 +57,10 @@ if(sequence===uploadViewSequence && active==='upload' && sheet.open)
 window.FotoMagDirectUpload?.onView();
 }).catch(()=>{
 const note=sheetBody.querySelector('#upload-availability');
-if(sequence===uploadViewSequence && note)
-note.textContent='Загрузка раздела временно недоступна. Используйте VK, MAX или Telegram.';
+if(sequence===uploadViewSequence && note) {
+note.textContent='Форма не загрузилась. Повторите попытку.';
+get('upload-recheck').textContent='Загрузить форму ещё раз';
+}
 });
 }
 let messageTimer;
@@ -88,11 +94,6 @@ const select=sheetBody.querySelector('#upload-kind');
 if(select && ['photos','documents','id450'].includes(kind)) select.value=kind;
 const format=sheetBody.querySelector('#upload-format');
 if(format) format.value=selectedFormat;
-if(kind==='id450') {
-const note=sheetBody.querySelector('#upload-comment');
-const chosen=formatOptions[selectedFormat];
-if(note) note.value='Фото на документы '+chosen.label+', '+chosen.count+' шт. — 450 ₽';
-}
 }
 function leaveUpload() {
 if(active==='upload') window.FotoMagDirectUpload?.onLeave();
@@ -200,7 +201,7 @@ scroll.scrollTo({ top: 0, behavior: 'smooth' });
 function openUploadOnLocalFotoMag(section, clicked=false, options={}) {
 if(section!=='upload' || location.hostname!=='screamble123h.github.io') return false;
 const saved=window.FotoMagDirectUpload?.getState();
-const retained=saved?.hasDraft || saved?.pending || saved?.sending || saved?.receipt;
+const retained=saved?.hasDraft || saved?.pending || saved?.sending || saved?.receipt || window.FotoMagOrderSession?.read();
 openView('upload', { ...options, setHash: clicked });
 if(clicked) {
 if(retained) {
@@ -226,6 +227,10 @@ openTimer=setTimeout(()=>openView(section, { orderFormat, uploadKind }), 95);
 }
 }
 document.addEventListener('click', event=>{
+if(active==='upload' && !window.FotoMagDirectUpload && event.target.closest('#upload-recheck')) {
+initUploadView();
+return;
+}
 const trigger=event.target.closest('[data-action]');
 if(trigger && (!trigger.closest('#sheet-body') || trigger.hasAttribute('data-sheet-nav'))) {
 event.preventDefault();

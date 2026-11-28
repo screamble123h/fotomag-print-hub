@@ -383,7 +383,14 @@ def verify_delivery(directory):
         raise ProbeError("verify_requires_the_authorized_windows_workstation")
     state = read_state(directory); verify_fixtures(directory, state)
     order = own_order(state)
-    target = Path(r"D:\2026\11\28\Напрямую\FM_TEST_20261128") / order["receipt"]
+    date = re.fullmatch(r"FM-W-(\d{4})(\d{2})(\d{2})-[A-Z0-9]+", order["receipt"])
+    if not date:
+        raise ProbeError("unexpected_receipt_date")
+    target = Path("D:/").joinpath(*date.groups(), "Напрямую", CLIENT_NAME, order["receipt"])
+    return inspect_delivery(target, state["files"], order["receipt"])
+
+
+def inspect_delivery(target, expected, receipt):
     if target.is_symlink() or (hasattr(target, "is_junction") and target.is_junction()):
         raise ProbeError("delivery_folder_link_refused")
     originals, processed = target / "Исходники", target / "Обработанные JPEG"
@@ -392,19 +399,26 @@ def verify_delivery(directory):
         if candidate.is_symlink() or (hasattr(candidate, "is_junction") and candidate.is_junction()):
             raise ProbeError("delivery_subfolder_link_refused")
     rows, locations = [], []
-    for index, item in enumerate(state["files"], start=1):
+    for index, item in enumerate(expected, start=1):
         received_name = f"{index:02d}_{item['name']}"
-        candidates = [base / received_name for base in (target, originals) if (base / received_name).is_file()]
+        candidates = [base / received_name for base in (target, originals, processed) if (base / received_name).is_file()]
         row = {"name": item["name"], "received_name": received_name, "copies_found": len(candidates), "expected_size": item["size"], "expected_sha256": item["sha256"], "ok": False}
-        if len(candidates) == 1:
+        if candidates == [originals / received_name]:
             size, digest = file_hash(candidates[0]); locations.append(str(candidates[0].parent))
             row.update(size=size, sha256=digest, ok=size == item["size"] and digest == item["sha256"])
         rows.append(row)
-    media_extensions = {".jpg", ".jpeg", ".pdf", ".png", ".webp", ".heic", ".heif", ".docx", ".xlsx"}
-    media_count = sum(1 for base in (target, originals) if base.is_dir() for path in base.iterdir() if path.is_file() and path.suffix.lower() in media_extensions)
-    files_ok = all(row["ok"] for row in rows) and media_count == len(NAMES)
-    return {"ok": files_ok and all(folder_state.values()), "action": "verify", "receipt": order["receipt"], "path": str(target),
-            "folders": folder_state, "expected_file_count": len(NAMES), "media_file_count": media_count,
+    expected_names = {row["received_name"] for row in rows}
+    actual_names = {p.name for p in originals.iterdir()} if originals.is_dir() else set()
+    root_names = {p.name for p in target.iterdir()} if target.is_dir() else set()
+    metadata = {"order.json", "ЗАКАЗ.txt"}
+    root_ok = root_names == {originals.name, processed.name, *metadata}
+    root_ok = root_ok and all((target / name).is_file() for name in metadata)
+    processed_empty = processed.is_dir() and not any(processed.iterdir())
+    files_ok = (all(row["ok"] for row in rows) and expected_names == actual_names
+                and root_ok and processed_empty)
+    return {"ok": files_ok and all(folder_state.values()), "action": "verify", "receipt": receipt, "path": str(target),
+            "folders": folder_state, "expected_file_count": len(expected), "media_file_count": len(actual_names),
+            "root_layout_ok": root_ok, "processed_empty": processed_empty,
             "source_locations": sorted(set(locations)), "files_integrity_ok": files_ok, "files": rows}
 
 

@@ -204,7 +204,7 @@ def check_reload_context(page, url):
         expect(page.locator("#upload-kind")).to_have_value(kind)
         if kind == "id450":
             expect(page.locator("#upload-format")).to_have_value("4x6")
-            expect(page.locator("#upload-comment")).to_have_value("Фото на документы 4×6 см, 4 шт. — 450 ₽")
+            expect(page.locator("#upload-comment")).to_have_value("")
         assert page.evaluate("window.__opened.length") == 0, "Reload opened an unrequested receiver tab"
 
     page.goto(url + "?kind=documents&format=35x45#send-files")
@@ -216,8 +216,11 @@ def check_reload_context(page, url):
     wait_for_upload(page)
     expect(page.locator("#upload-kind")).to_have_value("id450")
     expect(page.locator("#upload-format")).to_have_value("3x4")
-    expect(page.locator("#upload-comment")).to_have_value("Фото на документы 3×4 см, 6 шт. — 450 ₽")
+    expect(page.locator("#upload-comment")).to_have_value("")
     assert page.evaluate("window.__opened.length") == 0
+    # The next scenario starts with a fresh order. F5 now deliberately retains this draft.
+    page.locator("#upload-new").click()
+    expect(page.locator("#upload-new")).to_be_hidden()
 
 
 def check_upload_ui(page, url):
@@ -232,7 +235,9 @@ def check_upload_ui(page, url):
     assert any(part in note for part in
                ("готовится к запуску", "Прямая отправка работает при подключении", "Проверяем защищённое соединение", "Нет связи с приёмником", "Приём пока закрыт")), note
     expect(page.locator("#upload-files")).to_have_attribute("multiple", "")
-    expect(page.locator(".upload-heading")).to_have_text("Отправить файлы на печать")
+    expect(page.locator("#upload-types")).to_have_text("JPG, PNG, WebP, HEIC/HEIF, PDF, DOCX и XLSX")
+    expect(page.locator("#upload-files-summary")).to_contain_text("100 МБ")
+    expect(page.locator(".upload-heading")).to_have_text(["Услуга и материалы", "Связь и пожелания"])
     expect(page.locator(".upload-service-choice")).to_have_count(3)
     expect(page.locator('[data-upload-choice="photos"]')).to_have_attribute("aria-pressed", "true")
     page.locator('[data-upload-choice="documents"]').click()
@@ -266,7 +271,7 @@ def check_upload_ui(page, url):
         expect(page.locator("#upload-kind")).to_have_value(kind)
         if kind == "id450":
             expect(page.locator("#upload-format")).to_have_value("35x45")
-            expect(page.locator("#upload-comment")).to_have_value("Фото на документы 35×45 мм, 8 шт. — 450 ₽")
+            expect(page.locator("#upload-comment")).to_have_value("")
         close_sheet(page)
     page.goto(url + "#send-files")
     wait_for_upload(page)
@@ -320,7 +325,7 @@ def check_draft_lifetime(page, url):
     wait_for_upload(page)
     expect(page.locator("#upload-kind")).to_have_value("id450")
     expect(page.locator("#upload-format")).to_have_value("4x6")
-    expect(page.locator("#upload-comment")).to_have_value("Фото на документы 4×6 см, 4 шт. — 450 ₽")
+    expect(page.locator("#upload-comment")).to_have_value("")
     close_sheet(page)
 
 
@@ -342,7 +347,7 @@ def check_incoming_handoff(page, url):
         wait_for_upload(page)
         expect(page.locator("#upload-kind")).to_have_value("id450")
         expect(page.locator("#upload-format")).to_have_value(key)
-        expect(page.locator("#upload-comment")).to_have_value(f"Фото на документы {label}, {count} шт. — 450 ₽")
+        expect(page.locator("#upload-comment")).to_have_value("")
         assert page.evaluate("window.__opened.length") == 0
     # Object prototype names are not supported formats.
     for invalid_format in ("constructor", "__proto__"):
@@ -350,7 +355,7 @@ def check_incoming_handoff(page, url):
         wait_for_upload(page)
         expect(page.locator("#upload-kind")).to_have_value("id450")
         expect(page.locator("#upload-format")).to_have_value("35x45")
-        expect(page.locator("#upload-comment")).to_have_value("Фото на документы 35×45 мм, 8 шт. — 450 ₽")
+        expect(page.locator("#upload-comment")).to_have_value("")
     page.goto(url + "?kind=untrusted&format=unknown#send-files")
     wait_for_upload(page)
     expect(page.locator("#upload-kind")).to_have_value("photos")
@@ -391,6 +396,8 @@ def check_fallback_destination(page, url):
         assert page.evaluate("window.__opened.length") == 1, destination
         expect(page.locator("#upload-status")).to_contain_text("Не удалось открыть форму FotoMag")
     button.evaluate("(el, value) => el.dataset.formUrl = value", LOCAL_FORM)
+    page.locator("#upload-new").click()
+    expect(page.locator("#upload-new")).to_be_hidden()
     close_sheet(page)
 
 
@@ -512,6 +519,9 @@ def main():
             assert not write_attempts, f"Unrequested network writes: {write_attempts}"
             print(f"PASS {width}px: reachable controls, modal/dock hit-testing and 200% root-font reflow", flush=True)
             context.close()
+        if not args.url:
+            from test_upload_recovery import check
+            check(browser)
         check_public_handoff(browser)
         print("PASS public hostname fixture: kind/format handoff, no PII in URL and no popup on Back/Forward", flush=True)
         browser.close()
