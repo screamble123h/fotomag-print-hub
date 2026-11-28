@@ -7,6 +7,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const {webcrypto} = require('node:crypto');
 const source = fs.readFileSync(path.join(__dirname, '../assets/direct-upload.js'), 'utf8');
+const sessionSource = fs.readFileSync(path.join(__dirname, '../assets/order-session.js'), 'utf8');
 const response = (body, status = 200) => ({ok:status >= 200 && status < 300, status, json:async () => body});
 const flush = async () => { for (let i = 0; i < 100; i++) await Promise.resolve(); };
 const HANG = Symbol('pending response');
@@ -40,6 +41,7 @@ function fixture(options = {}) {
     choices = ['photos','documents','id450'].map(kind => { const el = new Element(); el.dataset.uploadChoice = kind; return el; });
   }
   mount();
+  if (options.earlyFiles) nodes.get('upload-files').files = options.earlyFiles;
   const document = {
     getElementById:id => nodes.get(id),
     querySelector:selector => selector.startsWith('meta') ? {content:options.endpoint === undefined ? 'https://receiver.test/' : options.endpoint} : null,
@@ -50,7 +52,7 @@ function fixture(options = {}) {
   const created = body => ({order_id:'order-1', receipt:'FM-TEST-1', upload_token:'test-only-token', files:body.files.map((file, i) => ({file_id:'file-' + i}))});
   async function fetch(url, init) {
     const requestPath = new URL(url).pathname, data = init.body ? JSON.parse(init.body) : undefined;
-    const call = {path:requestPath, method:init.method, data, aborted:false}; requests.push(call);
+    const call = {path:requestPath, method:init.method, data, auth:init.headers.Authorization, aborted:false}; requests.push(call);
     if (requestPath === '/api/orders') createCount++;
     if (requestPath.endsWith('/submit')) submitCount++;
     if (requestPath.endsWith('/status')) statusCount++;
@@ -67,7 +69,7 @@ function fixture(options = {}) {
           if (requestPath === '/api/health') body = {accepting_uploads:true};
           else if (requestPath === '/api/orders') body = created(data);
           else if (requestPath.endsWith('/submit')) body = {received:true, receipt:'FM-TEST-1'};
-          else if (requestPath.endsWith('/status')) body = {receipt:'FM-TEST-1', status:'queued', downloaded_to_pc:false};
+          else if (requestPath.endsWith('/status')) body = {receipt:'FM-TEST-1', status:'uploading', downloaded_to_pc:false};
           else throw new Error('Unexpected request: ' + requestPath);
         }
         Promise.resolve().then(() => resolve(response(body)));
@@ -91,12 +93,17 @@ function fixture(options = {}) {
     abort() { this.aborted = true; this.onabort?.(); }
   }
   const window = {open:(...args) => { tabs.push(args); return null; }, addEventListener:(type, handler) => windowEvents.set(type, handler)};
-  const context = vm.createContext({document, window, fetch, XMLHttpRequest:XHR, URL, AbortController, crypto:webcrypto, Uint8Array,
+  if (options.storage) {
+    window.sessionStorage = options.storage;
+    window.dispatchEvent = () => {};
+  }
+  const context = vm.createContext({document, window, fetch, XMLHttpRequest:XHR, URL, Event, AbortController, crypto:webcrypto, Uint8Array,
     setTimeout:(fn, delay) => { const id = ++timerId; timers.set(id, {at:time + delay, fn}); return id; }, clearTimeout:id => timers.delete(id)});
+  if (options.storage) vm.runInContext(sessionSource, context, {filename:'order-session.js'});
   vm.runInContext(source, context, {filename:'direct-upload.js'});
-  const emit = (type, target) => { const event = {target:typeof target === 'string' ? nodes.get(target) : target, preventDefault:() => {}}; for (const handler of events.get(type) || []) handler(event); };
+  const emit = (type, target) => { const event = {type, target:typeof target === 'string' ? nodes.get(target) : target, preventDefault:() => {}}; for (const handler of events.get(type) || []) handler(event); };
   return {
-    api:window.FotoMagDirectUpload, requests, puts, tabs, timers,
+    session:window.FotoMagOrderSession, api:window.FotoMagDirectUpload, requests, puts, tabs, timers,
     node:id => nodes.get(id),
     click:id => emit('click', id),
     fill:(key, value) => { const el = nodes.get('upload-' + key); if (key === 'consent') el.checked = value; else el.value = value; emit('input', el); },
@@ -122,6 +129,96 @@ async function prepare(f, files = [file('нейтральный.jpg'), file('д�
 }
 
 (async () => {
+  {
+    let offline = true;
+    const f = fixture({fetch:({path}) => {
+      if (path.endsWith('/submit')) return new Error('Submit response lost');
+      if (path.endsWith('/status')) return offline ? new Error('Network offline') : {receipt:'FM-TEST-1', status:'received', downloaded_to_pc:true};
+      if (path === '/api/health') return {accepting_uploads:offline};
+    }});
+    await prepare(f); f.submit(); await flush(); await f.tick(40000);
+    assert.equal(f.requests.filter(r => r.path.endsWith('/status')).length, 8);
+    assert.equal(f.api.getState().received, false);
+    offline = false; f.click('upload-recheck'); await flush();
+    assert.equal(f.api.getState().receipt, 'FM-TEST-1');
+    assert.match(f.api.getState().status, /доставлена на компьютер/);
+    assert.equal(f.requests.filter(r => r.path === '/api/orders').length, 1);
+    assert.equal(f.requests.filter(r => r.path.endsWith('/submit')).length, 1);
+    assert.equal(f.puts.length, 2);
+    console.log('PASS A01/T02: exhausted status retries, lost submit, closed intake, original order delivered');
+  }
+  for (const slot of ['file-0', '', 'невозможный', 123, null]) {
+    const f = fixture({fetch:({path, data, created}) => {
+      if (path === '/api/orders') return {...created(data), files:[{file_id:'file-0'}, {file_id:slot}]};
+    }});
+    const twice = file('нейтральный.jpg');
+    await prepare(f, [twice, twice]); f.submit(); await flush();
+    assert.equal(f.puts.length, 0);
+    assert.equal(f.requests.filter(r => r.path.endsWith('/submit')).length, 0);
+    assert.equal(f.api.getState().received, false);
+  }
+  {
+    const twice = file('нейтральный.jpg');
+    const f = fixture({earlyFiles:[twice]});
+    await flush(); f.files([]); f.files([twice]); f.fill('consent', true); f.submit(); await flush();
+    assert.equal(f.puts.length, 2);
+    assert.equal(f.puts[0].file, twice); assert.equal(f.puts[1].file, twice);
+    assert.notEqual(f.puts[0].path, f.puts[1].path);
+    console.log('PASS T05/T16/T23: both intentional copies retained; early files imported; malformed/duplicate slots rejected before PUT');
+  }
+  for (const recovery of ['valid','legacy','expired','same']) {
+    const stored = new Map();
+    const storage = {getItem:k => stored.get(k) ?? null, setItem:(k,v) => stored.set(k,v), removeItem:k => stored.delete(k)};
+    const statusToken = 'st1.' + 'a'.repeat(64);
+    const expires = Math.floor(Date.now() / 1000) + (recovery === 'expired' ? -1 : 3600);
+    const f = fixture({storage, fetch:({path, data, created}) => {
+      if (path === '/api/orders') return {...created(data), ...(recovery !== 'legacy' && {status_token:statusToken,status_expires_at:expires}),
+        ...(recovery === 'same' && {upload_token:statusToken})};
+      if (path.endsWith('/submit')) return new Error('Connection lost');
+    }});
+    await prepare(f);
+    f.fill('kind', 'documents'); f.fill('comment', 'Два экземпляра');
+    f.fill('phone', 'private-phone'); f.fill('name','private-name');
+    f.submit(); await flush();
+    const serialized = [...stored.values()].join('');
+    assert.doesNotMatch(serialized, /private-|test-only-token|consent|нейтральный|документ.pdf|request_key|upload_token/);
+    assert.equal(serialized.includes(statusToken), recovery === 'valid');
+    const next = fixture({storage, fetch:({path}) => {
+      if (path === '/api/health') return {accepting_uploads:false};
+      if (path.endsWith('/status')) return {receipt:'FM-TEST-1', status:'received', downloaded_to_pc:true};
+    }});
+    await flush(); next.submit(); await flush();
+    assert.equal(next.api.getState().receipt, 'FM-TEST-1');
+    assert.equal(next.requests.filter(r => r.method !== 'GET').length, 0);
+    assert.equal(next.puts.length, 0); assert.equal(next.node('upload-submit').disabled, true);
+    const reads = next.requests.filter(r => r.path.endsWith('/status'));
+    assert.equal(reads.length, recovery === 'valid' ? 1 : 0);
+    if (recovery === 'valid') {
+      assert.equal(reads[0].auth, 'Bearer ' + statusToken);
+      assert.match(next.api.getState().status, /доставлена на компьютер/);
+    } else assert.match(next.api.getState().status, /Уточн|уточн/);
+    assert.equal(next.api.newOrder(), true); assert.equal(stored.size, 0);
+  }
+  console.log('PASS F5 recovery performs only GET with a distinct unexpired status right; legacy/expired receipt stays visible; reset clears it');
+  {
+    let recovered = false;
+    const f = fixture({fetch:({path}) => {
+      if (path.endsWith('/submit')) return new Error('Submit reply lost');
+      if (path.endsWith('/status')) return recovered
+        ? {receipt:'FM-TEST-1', status:'rejected', downloaded_to_pc:false}
+        : {receipt:'FM-TEST-1', status:'unknown', downloaded_to_pc:false};
+    }});
+    await prepare(f); f.submit(); await flush(); f.submit(); await flush();
+    assert.equal(f.requests.filter(r => r.path.endsWith('/submit')).length, 1);
+    recovered = true; f.click('upload-recheck'); await flush();
+    assert.equal(f.api.getState().received, false); assert.equal(f.api.getState().pending, false);
+    assert.match(f.api.getState().status, /отклонена/);
+    assert.equal(f.node('upload-files').disabled, false);
+    assert.equal(f.node('upload-file-list').children.length, 2);
+    assert.equal(f.requests.filter(r => r.path === '/api/orders').length, 1);
+    console.log('PASS unknown status never resubmits; confirmed rejection unlocks original selections for correction');
+  }
+
   for (const [format, label] of [['35x45','35×45 мм, 8 шт.'], ['3x4','3×4 см, 6 шт.'], ['4x6','4×6 см, 4 шт.']]) {
     for (const note of ['', 'Сделайте срочно', 'Фото на документы 35×45 мм, 8 шт. — 450 ₽\nБез ретуши', 'Фото на документы 35×45 мм, 8 шт. — 450 ₽ Без ретуши']) {
       const f = fixture(); await prepare(f);
@@ -240,9 +337,9 @@ async function prepare(f, files = [file('нейтральный.jpg'), file('д�
   {
     const f = fixture(); await prepare(f, [file('too-large.jpg', 25 * 1024 * 1024 + 1)]);
     f.submit(); await flush(); assert.equal(f.requests.filter(r => r.path === '/api/orders').length, 0); assert.match(f.api.getState().status, /не больше 25 МБ/);
-    f.files([file('file.exe')]); f.submit(); await flush(); assert.match(f.api.getState().status, /Неподдерживаемый формат/);
-    f.files(Array.from({length:11}, (_, i) => file(i + '.pdf'))); f.submit(); await flush(); assert.match(f.api.getState().status, /Не более 10/);
-    f.files(Array.from({length:5}, (_, i) => file(i + '.jpg', 25 * 1024 * 1024))); f.submit(); await flush(); assert.match(f.api.getState().status, /100 МБ/);
+    f.api.newOrder(); f.files([file('file.exe')]); f.submit(); await flush(); assert.match(f.api.getState().status, /Неподдерживаемый формат/);
+    f.api.newOrder(); f.files(Array.from({length:11}, (_, i) => file(i + '.pdf'))); f.submit(); await flush(); assert.match(f.api.getState().status, /Не более 10/);
+    f.api.newOrder(); f.files(Array.from({length:5}, (_, i) => file(i + '.jpg', 25 * 1024 * 1024))); f.submit(); await flush(); assert.match(f.api.getState().status, /100 МБ/);
     console.log('PASS file type, count, per-file and aggregate size limits');
   }
   {

@@ -26,8 +26,11 @@ import subprocess
 import sys
 import tempfile
 from datetime import datetime, timedelta, timezone
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 from uuid import uuid4
+
+from consent_revision import check_consent
+from release_assets import update as stale_assets
 
 SOURCE = Path(r"D:\FotoMag_Site_Orders")
 MOUNT = Path(r"D:\FotoMag_MVP_20261125\site_v1\site")
@@ -37,7 +40,7 @@ CONTAINER = "fotomag-direct-prod-edge-1"
 HOST = "fotomag-izhevsk.dynv6.net"
 PORT = 8443
 ORIGIN = f"https://{HOST}:{PORT}"
-ROOT_FILES = {"index.html", "privacy.html", "mugs.html", "souvenirs.html", "site.webmanifest"}
+ROOT_FILES = {"sw.js", "index.html", "privacy.html", "mugs.html", "souvenirs.html", "site.webmanifest"}
 EXTENSIONS = {".html", ".webmanifest", ".css", ".js", ".json", ".svg", ".png", ".jpg",
               ".jpeg", ".webp", ".gif", ".avif", ".ico", ".woff", ".woff2", ".ttf", ".otf", ".txt"}
 MAX_FILES, MAX_BYTES, MAX_VERIFY = 300, 100 * 1024 * 1024, 32 * 1024 * 1024
@@ -153,7 +156,7 @@ def source_files(commit: str) -> list[str]:
         if kind != b"blob" or mode not in (b"100644", b"100755"):
             raise ReleaseError("Symlinks, submodules and nonregular static sources are forbidden.")
         result.append(relative_name(name.decode("utf-8")))
-    if not ROOT_FILES.issubset(result) or not any(n.startswith("assets/") for n in result):
+    if not (ROOT_FILES - {"sw.js"}).issubset(result) or not any(n.startswith("assets/") for n in result):
         raise ReleaseError("Required tracked static files are missing.")
     check_limits(SOURCE, result)
     return sorted(result)
@@ -199,7 +202,7 @@ def static_path(root: str) -> Path:
 def old_files(root: Path = MOUNT) -> list[str]:
     names = []
     for item in root.iterdir():
-        if item.is_file() and (item.suffix.lower() == ".html" or item.name == "site.webmanifest"):
+        if item.is_file() and (item.suffix.lower() == ".html" or item.name in ("site.webmanifest", "sw.js")):
             names.append(relative_name(item.name, old=True))
     assets = root / "assets"
     if assets.exists():
@@ -288,10 +291,11 @@ def log(control: Path, event: str, **values) -> None:
 
 
 def caddy(commit: str, operation: str, filename: str) -> None:
-    if operation not in ("validate", "reload") or filename not in ("candidate.Caddyfile", "rollback.Caddyfile"):
+    if operation not in ("validate", "reload") or filename not in ("candidate.Caddyfile", "rollback.Caddyfile", "recovery.Caddyfile"):
         raise ReleaseError("Unexpected Caddy operation.")
+    directory = ".rollback-" + commit if filename == "recovery.Caddyfile" else commit
     run(["docker", "exec", CONTAINER, "caddy", operation, "--config",
-         f"/srv/site/releases/{commit}/{filename}", "--adapter", "caddyfile"], f"Caddy {operation}")
+         f"/srv/site/releases/{directory}/{filename}", "--adapter", "caddyfile"], f"Caddy {operation}")
 
 
 def set_phase(control: Path, phase: str, **values) -> None:
@@ -332,6 +336,14 @@ def prepare(commit: str, control: Path, release: Path) -> dict:
                 (stage / name).write_bytes(content)
                 info.update(size=len(content), sha256=digest(content))
         files[name] = info
+    try:
+        check_consent(stage)
+        # The worker only runs on the public origin. Check the LAN page URLs
+        # after substituting the shop API, without stamping that public worker.
+        if stale_assets(stage, include_worker=False):
+            raise ValueError("LAN client asset URLs do not match the staged content.")
+    except ValueError as error:
+        raise ReleaseError(str(error)) from error
     manifest = {"schema": 1, "commit": commit, "created": now(), "timezone": "Europe/Samara",
                 "source": str(SOURCE), "mount": str(MOUNT), "live_config": str(LIVE_CONFIG),
                 "original_config_sha256": digest(original), "candidate_config_sha256": digest(candidate),
@@ -355,13 +367,28 @@ def prepare(commit: str, control: Path, release: Path) -> dict:
     return {"status": "prepared", "files": len(files), "release": str(release), "control": str(control)}
 
 
-def load_prepared(commit: str, control: Path, release: Path) -> tuple[dict, dict]:
+def load_recovery(commit: str, control: Path) -> tuple[dict, dict]:
     manifest = bounded_json(control / "prepared.json")
     state = bounded_json(control / "state.json")
     if (manifest.get("schema") != 1 or manifest.get("commit") != commit
             or manifest.get("source") != str(SOURCE) or manifest.get("mount") != str(MOUNT)
             or manifest.get("live_config") != str(LIVE_CONFIG)):
         raise ReleaseError("Prepared receipt does not match the fixed deployment scope.")
+    if file_digest(control / "backup" / "Caddyfile") != manifest["original_config_sha256"]:
+        raise ReleaseError("Original configuration backup changed.")
+    original = (control / "backup" / "Caddyfile").read_bytes()
+    if static_root(original) != manifest.get("old_static_root", "/srv/site"):
+        raise ReleaseError("Previous static root differs from the verified rollback configuration.")
+    return manifest, state
+
+
+def load_prepared(commit: str, control: Path, release: Path) -> tuple[dict, dict]:
+    manifest, state = load_recovery(commit, control)
+    validate_candidate(manifest, release)
+    return manifest, state
+
+
+def validate_candidate(manifest: dict, release: Path) -> None:
     files = manifest.get("files", {})
     names = [relative_name(name) for name in files]
     check_limits(release, names)
@@ -374,12 +401,6 @@ def load_prepared(commit: str, control: Path, release: Path) -> tuple[dict, dict
     for name, sha in expected.items():
         if file_digest(release / name) != sha:
             raise ReleaseError("Immutable release configuration or manifest changed.")
-    if file_digest(control / "backup" / "Caddyfile") != manifest["original_config_sha256"]:
-        raise ReleaseError("Original configuration backup changed.")
-    original = (control / "backup" / "Caddyfile").read_bytes()
-    if static_root(original) != manifest.get("old_static_root", "/srv/site"):
-        raise ReleaseError("Previous static root differs from the verified rollback configuration.")
-    return manifest, state
 
 
 def assert_old_static(manifest: dict) -> None:
@@ -393,14 +414,31 @@ def assert_old_static(manifest: dict) -> None:
 
 
 def restore_config(commit: str, control: Path, manifest: dict) -> None:
+    # The new release may have been deleted. Materialise only the verified
+    # rollback config in a private directory outside either static root.
+    backup_site = control / "backup" / "site"
+    if old_files(backup_site) != sorted(manifest["old_files"]):
+        raise ReleaseError("Rollback static backup file list changed.")
+    for name, info in manifest["old_files"].items():
+        if file_digest(backup_site / name) != info["sha256"]:
+            raise ReleaseError("Rollback static backup checksum mismatch.")
+    assert_old_static(manifest)
     current = file_digest(LIVE_CONFIG)
     if current not in (manifest["candidate_config_sha256"], manifest["original_config_sha256"]):
         raise ReleaseError("Live configuration changed concurrently; automatic restoration refused.")
     original = (control / "backup" / "Caddyfile").read_bytes()
     if digest(original) != manifest["original_config_sha256"]:
         raise ReleaseError("Original configuration backup checksum mismatch.")
+    recovery = MOUNT / "releases" / (".rollback-" + commit)
+    checked_path(recovery)
+    recovery.mkdir(exist_ok=True)
+    staged = recovery / "recovery.Caddyfile"
+    atomic_write(staged, original)
+    caddy(commit, "validate", "recovery.Caddyfile")
+    if file_digest(staged) != manifest["original_config_sha256"] or file_digest(LIVE_CONFIG) != current:
+        raise ReleaseError("Recovery configuration changed during validation.")
     atomic_write(LIVE_CONFIG, original)
-    caddy(commit, "reload", "rollback.Caddyfile")
+    caddy(commit, "reload", "recovery.Caddyfile")
     if file_digest(LIVE_CONFIG) != manifest["original_config_sha256"]:
         raise ReleaseError("Configuration changed during rollback.")
 
@@ -443,7 +481,12 @@ def activate(commit: str, control: Path, release: Path) -> dict:
 def get_https(path: str, remaining: int) -> tuple[bytes, int]:
     connection = http.client.HTTPSConnection(HOST, PORT, timeout=15, context=ssl.create_default_context())
     try:
-        connection.request("GET", quote(path, safe="/._-~"), headers={"Accept-Encoding": "identity", "Cache-Control": "no-cache"})
+        parts = urlsplit(path)
+        if (parts.scheme or parts.netloc or parts.fragment or not parts.path.startswith("/")
+                or (parts.query and not re.fullmatch(r"v=(?:1128b|[0-9a-f]{16})", parts.query))):
+            raise ReleaseError("Unexpected HTTPS verification path.")
+        url = quote(parts.path, safe="/._-~") + ("?" + parts.query if parts.query else "")
+        connection.request("GET", url, headers={"Accept-Encoding": "identity", "Cache-Control": "no-cache"})
         response = connection.getresponse()
         if response.status != 200:
             raise ReleaseError(f"HTTPS GET {path}: HTTP {response.status}; redirects are not followed.")
@@ -475,11 +518,24 @@ def verify(commit: str, control: Path, release: Path) -> dict:
                 "assets/app-shell.css", "assets/home-v5.css", "assets/app-shell.js", "assets/direct-upload.js",
                 "assets/mugs.css", "assets/mugs.js", "assets/souvenirs.css", "assets/souvenirs.js",
                 "assets/mug-catalog.json", "assets/fotomag_logo_official.svg", "assets/mugs/10335.webp"]
+    if "sw.js" in manifest["files"]:
+        critical.extend(["sw.js", "assets/client-tools.js", "assets/order-session.js",
+                         "assets/pwa-180.png", "assets/pwa-192.png", "assets/pwa-512.png"])
+    if "assets/print-options.js" in manifest["files"]:
+        critical.append("assets/print-options.js")
     if any(name not in manifest["files"] for name in critical):
         raise ReleaseError("A required critical static resource is absent from the release manifest.")
     checked, used = [], 0
     try:
-        for path, name in [("/", "index.html"), *(("/" + n, n) for n in critical)]:
+        routes = [("/", "index.html"), *(("/" + n, n) for n in critical)]
+        for entry in critical:
+            if entry.endswith((".html", ".js")):
+                markup = (release / entry).read_text(encoding="utf-8")
+                for name, version in re.findall(r"""["'](assets/[A-Za-z0-9_./-]+\.(?:css|js|json))\?v=(1128b|[0-9a-f]{16})["']""", markup):
+                    if name not in manifest["files"]:
+                        raise ReleaseError("Referenced resource missing from release manifest.")
+                    routes.append(("/" + name + "?v=" + version, name))
+        for path, name in dict.fromkeys(routes):
             content, size = get_https(path, MAX_VERIFY - used)
             used += size
             expected = manifest["files"][name]
@@ -506,14 +562,29 @@ def verify(commit: str, control: Path, release: Path) -> dict:
 
 
 def rollback(commit: str, control: Path, release: Path) -> dict:
-    manifest, state = load_prepared(commit, control, release)
+    manifest, state = load_recovery(commit, control)
     if not state.get("activation_attempted"):
         raise ReleaseError("This release has not been activated; rollback is unnecessary.")
-    assert_old_static(manifest)
-    caddy(commit, "validate", "rollback.Caddyfile")
+    try:
+        validate_candidate(manifest, release)
+    except (OSError, ReleaseError) as error:
+        log(control, "candidate_damaged_before_rollback", error_type=type(error).__name__)
     restore_config(commit, control, manifest)
-    set_phase(control, "rolled_back", https_verified=False)
-    return {"status": "original_configuration_reloaded", "commit": commit, "control": str(control), "orders_touched": False}
+    set_phase(control, "rollback_reloaded", https_verified=False)
+    content, size = get_https("/", MAX_VERIFY)
+    previous = manifest["old_files"]["index.html"]
+    if size != previous["size"] or digest(content) != previous["sha256"]:
+        raise ReleaseError("Rollback reloaded; HTTPS does not match the previous index.")
+    body, _ = get_https("/api/health", 64 * 1024)
+    health = json.loads(body)
+    if not isinstance(health, dict) or type(health.get("accepting_uploads")) is not bool:
+        raise ReleaseError("Rollback reloaded; invalid HTTPS health response.")
+    if file_digest(LIVE_CONFIG) != manifest["original_config_sha256"]:
+        raise ReleaseError("Live configuration changed during rollback verification.")
+    set_phase(control, "rolled_back", https_verified=True, accepting_uploads=health["accepting_uploads"])
+    return {"status": "original_configuration_verified", "commit": commit, "control": str(control),
+            "old_static_root": manifest.get("old_static_root", "/srv/site"),
+            "accepting_uploads": health["accepting_uploads"], "orders_touched": False}
 
 
 def main() -> int:

@@ -19,7 +19,7 @@ def site():
 def main():
  with site() as url,sync_playwright() as p:
   browser=p.chromium.launch(executable_path=__import__('shutil').which('google-chrome') or __import__('shutil').which('chromium'))
-  for width in (360,390,430,768,1366):
+  for width in (320,360,390,430,768,1366):
    context=browser.new_context(viewport={"width":width,"height":860},permissions=["clipboard-read","clipboard-write"])
    page=context.new_page()
    page.goto(url+"mugs.html")
@@ -34,6 +34,14 @@ def main():
    page.locator("#forwardBtn").click()
    expect(page.locator("#stepLabel")).to_have_text("ШАГ 4 ИЗ 4")
    expect(page.locator("button[data-mode='direct']")).to_have_class(re.compile("active"))
+   direct=page.get_by_role("button",name="Лично сотруднику",pressed=True)
+   expect(direct).to_have_count(1)
+   bots=page.get_by_role("button",name="Через бота")
+   bots.focus();bots.press("Space")
+   expect(bots).to_be_focused()
+   expect(bots).to_have_attribute("aria-pressed","true")
+   page.get_by_role("button",name="Лично сотруднику").press("Enter")
+   expect(direct).to_be_focused()
    page.locator("button[data-channel='mail']").click()
    expect(page.locator("#forwardBtn")).to_be_enabled()
    expect(page.locator("#requestText")).to_contain_text("650 ₽")
@@ -93,6 +101,19 @@ def main():
    page.goto(url+"souvenirs.html")
    expect(page.locator("a.gift-mug-top")).to_have_attribute("href","mugs.html")
    assert page.locator("a.gift-mug-link").count()==5
+   page.goto(url+"mugs.html?resume=1")
+   expect(page.locator("#requestText")).to_have_value(re.compile("Артикул: 10335"))
+   page.locator('[data-clear]').click()
+   expect(page.locator("#stepLabel")).to_have_text("ШАГ 1 ИЗ 4")
+   assert page.evaluate("sessionStorage.getItem('fotomag.mug-draft.v1')") is None
+   page.locator("#searchInput").fill("  ЯРКО-СИНИЙ ")
+   page.locator("button[data-series]").first.click()
+   expect(page.locator(".tile-caption").first).to_be_visible()
+   models=page.locator(".tile-name").all_text_contents()
+   assert models and all("син" in color for color in models)
+   page.goto(url+"mugs.html?sku=1365&step=4")
+   expect(page.locator("#requestText")).to_have_value(re.compile("Цвет уточняется"))
+   expect(page.locator("#requestText")).not_to_have_value(re.compile("фиолетов|розов",re.I))
    print(f"PASS mugs {width}px: request fields, stable SKU links, reload/back/forward, photo focus, truthful empty group, integer quantity and souvenir routes",flush=True)
    context.close()
   browser.close()

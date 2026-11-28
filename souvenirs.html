@@ -3,10 +3,10 @@
 <title>Фотосувениры с фото — каталог FotoMag, Ижевск</title>
 <meta name="description" content="Фото-сувениры FotoMag: футболки, кружки, магниты, брелоки, подушки, пазлы, фотокниги и другие подарки с фото. 28 направлений, условия уточняйте."/>
 <meta name="theme-color" content="#151515"/>
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'; frame-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'none'; upgrade-insecure-requests"/>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'; frame-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'none'; font-src 'self'; upgrade-insecure-requests"/>
 <meta name="referrer" content="no-referrer"/>
 <link rel="icon" href="assets/fotomag_logo_official.svg" type="image/svg+xml"/>
-<link rel="stylesheet" href="assets/souvenirs.css"/>
+<link rel="stylesheet" href="assets/souvenirs.css?v=79e0270bc0168f1f"/>
 </head><body>
 <div class="gift-app">
 <header class="gift-header">
@@ -19,6 +19,9 @@
 <p class="gift-lead">Выберите нужные изделия — подготовим сообщение для FotoMag. Уточните у сотрудника стоимость, срок и доступность изготовления.</p>
 <div class="gift-count-banner"><span class="gift-count-icon" aria-hidden="true">🎁</span><span><strong>28 вариантов</strong><small>4 раздела · выбирайте несколько</small></span></div>
 <a class="gift-mug-top" href="mugs.html"><span>☕</span><strong>Каталог кружек — выберите серию, цвет и артикул</strong><span aria-hidden="true">→</span></a>
+<label class="gift-search-label" for="gift-search">Найти подарок</label>
+<input type="search" id="gift-search" maxlength="80" placeholder="Например, пазлы или шопперы"/>
+<p id="gift-results" role="status"></p>
 <section class="gift-catalog" aria-label="Утверждённый список фотосувениров">
 <details class="gift-group" id="gift-group-1">
 <summary><span class="gift-group-icon" aria-hidden="true">👕</span><span>Одежда и текстиль</span><span class="gift-group-num">6</span></summary>
@@ -67,6 +70,8 @@
 <p class="gift-chosen" id="gift-chosen" role="status" aria-live="polite">Пока ничего не выбрано</p>
 <label for="gift-note">Пожелания (по желанию)</label>
 <textarea id="gift-note" rows="2" maxlength="500" placeholder="Например, 2 кружки с фотографией, подарок к субботе"></textarea>
+<p>Выбор и пожелания сохраняются в этой вкладке.</p>
+<button class="draft-clear" id="gift-clear" type="button" hidden>Удалить черновик</button>
 <label for="gift-request-text">Текст запроса</label>
 <textarea id="gift-request-text" rows="5" readonly></textarea>
 <button class="gift-copy" id="gift-copy" type="button">📋 Скопировать запрос</button>
@@ -83,5 +88,5 @@
 </main>
 <footer class="gift-footer"><span>FotoMag · Ваш лучший кадр</span><a href="tel:+79124665090">☎ Позвонить</a><a href="./">На главную ↑</a></footer>
 </div>
-<script defer src="assets/souvenirs.js"></script>
+<script defer src="assets/souvenirs.js?v=8b0c86ec2f4ddbb5"></script>
 </body></html>

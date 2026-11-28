@@ -8,7 +8,7 @@ HTML checks establish availability and important controls, not complete UI
 correctness. A LAN result from the workstation is NOT evidence of external
 internet reachability or proof that an individual customer's files arrived.
 
-Normally one append-only JSONL record is written per Europe/Samara hour. --force
+Normally one record is written per Europe/Samara hour and check configuration. --force
 permits an additional manual check without replacing earlier log records.
 latest.json is replaced atomically. No response bodies or receiver output are
 written to logs. Optional receiver checks require an explicit success/exit
@@ -20,6 +20,8 @@ import argparse
 import contextlib
 import datetime as dt
 import json
+import hashlib
+import re
 import ntpath
 import os
 from pathlib import Path
@@ -42,10 +44,17 @@ MAX_JSON_BYTES = 32 * 1024
 MAX_DAILY_LOG_BYTES = 4 * 1024 * 1024
 TZ_NAME = "Europe/Samara"
 PAGES = (
-    ("public_index", "", {"bot-primary-cta", "quick-id-photo", "quick-print-photo", "quick-documents", "direct-upload-primary", "screen-upload", "screen-wifi", "upload-submit", "upload-consent"}, "assets/app-shell.js?v=1128b"),
+    ("public_index", "", {"bot-primary-cta", "quick-id-photo", "quick-print-photo", "quick-documents", "direct-upload-primary", "screen-upload", "screen-wifi", "upload-submit", "upload-consent"}, "assets/app-shell.js"),
     ("public_souvenirs", "souvenirs.html", {"gift-request", "gift-copy", "gift-note", "gift-email"}, "assets/souvenirs.js"),
     ("public_mugs", "mugs.html", {"catalog", "forwardBtn", "backBtn", "photoDialog"}, "assets/mugs.js"),
 )
+
+STYLES = {"": ("assets/app-shell.css", "assets/home-v5.css"),
+          "mugs.html": ("assets/mugs.css",), "souvenirs.html": ("assets/souvenirs.css",)}
+DEPENDENCIES = {"assets/app-shell.js": "assets/direct-upload.js", "assets/mugs.js": "assets/mug-catalog.json"}
+AUX_SCRIPTS = ("assets/order-session.js", "assets/print-options.js", "assets/client-tools.js")
+ROOT = Path(__file__).resolve().parents[1]
+VERSION = re.compile(r"v=(?:[0-9a-f]{16}|1128b)\Z")
 
 
 class ConfigError(Exception):
@@ -93,7 +102,7 @@ def approved_url(url, allowed):
     try:
         parsed = urlsplit(url)
         return (url in allowed and parsed.scheme == "https" and not parsed.username
-                and not parsed.password and not parsed.query and not parsed.fragment)
+                and not parsed.password and (not parsed.query or VERSION.fullmatch(parsed.query)) and not parsed.fragment)
     except ValueError:
         return False
 
@@ -122,7 +131,7 @@ def read_url(url, limit, allowed, expected_type):
         if response.status != 200:
             raise CheckFailure("http_status_" + str(response.status))
         content_type = response.headers.get_content_type()
-        if content_type != expected_type:
+        if content_type != expected_type and not (expected_type == "text/javascript" and content_type == "application/javascript"):
             raise CheckFailure("unexpected_content_type")
         length = response.headers.get("Content-Length")
         if length and length.isdigit() and int(length) > limit:
@@ -136,7 +145,8 @@ def read_url(url, limit, allowed, expected_type):
 class PageControls(HTMLParser):
     def __init__(self):
         super().__init__(convert_charrefs=True)
-        self.ids, self.scripts = set(), set()
+        self.ids, self.scripts, self.styles = set(), set(), set()
+        self.lan_api = None
 
     def handle_starttag(self, tag, attrs):
         attrs = dict(attrs)
@@ -144,6 +154,10 @@ class PageControls(HTMLParser):
             self.ids.add(attrs["id"])
         if tag == "script" and "src" in attrs:
             self.scripts.add(attrs["src"])
+        if tag == "link" and attrs.get("rel") == "stylesheet":
+            self.styles.add(attrs.get("href", ""))
+        if tag == "meta" and attrs.get("name") == "fotomag-upload-api":
+            self.lan_api = attrs.get("content")
 
 
 def failure_reason(error):
@@ -183,20 +197,58 @@ def run_check(name, scope, action, url=None):
     return result
 
 
-def check_page(suffix, expected_ids, script):
-    url = PUBLIC_BASE + suffix
+def required_asset(refs, path):
+    # Never use an arbitrary page-supplied origin, path or query.
+    matches = [ref for ref in set(refs) if ref == path or
+               (ref.startswith(path + "?") and VERSION.fullmatch(ref[len(path)+1:]))]
+    if len(matches) != 1:
+        raise CheckFailure("required_asset_reference_missing:" + path)
+    return matches[0]
+
+
+def check_page(suffix, expected_ids, script, base=PUBLIC_BASE):
+    url = base + suffix
     allowed = {url}
     if not suffix:
-        allowed.add(PUBLIC_BASE + "index.html")
+        allowed.add(base + "index.html")
     body, http_status = read_url(url, MAX_HTML_BYTES, allowed, "text/html")
     page = PageControls()
     page.feed(body.decode("utf-8"))
     if not expected_ids.issubset(page.ids):
         raise CheckFailure("critical_controls_missing:" + ",".join(sorted(expected_ids - page.ids)))
-    if script not in page.scripts:
-        raise CheckFailure("required_script_reference_missing")
-    return {"http_status": http_status, "bytes": len(body), "reason": "critical_controls_present"}
-
+    if not suffix and page.lan_api != ("" if base == PUBLIC_BASE else base.rstrip("/")):
+        raise CheckFailure("unexpected_upload_api_configuration")
+    refs = [(required_asset(page.scripts, script), script)]
+    if not suffix:
+        # The previously deployed shell has a manual cache tag. A content-
+        # versioned shell must expose every entry point in this monitor release.
+        legacy = refs[0][0] in (script, script + "?v=1128b")
+        needed = [path for path in AUX_SCRIPTS if any(s.startswith(path) for s in page.scripts)
+                  or (not legacy and (ROOT / path).is_file())]
+        refs.extend((required_asset(page.scripts, path), path) for path in needed)
+        if "assets/client-tools.js" in needed:
+            refs.append(("sw.js", "sw.js"))
+    refs.extend((required_asset(page.styles, path), path) for path in STYLES[suffix])
+    checked = 0
+    for ref, path in refs:
+        asset = base + ref
+        mime = {".css": "text/css", ".js": "text/javascript", ".json": "application/json"}[Path(path).suffix]
+        try:
+            content, _ = read_url(asset, 512 * 1024, {asset}, mime)
+            if not content.strip():
+                raise CheckFailure("empty_asset")
+            query = urlsplit(ref).query
+            if query and query != "v=1128b" and query != "v=" + hashlib.sha256(content).hexdigest()[:16]:
+                raise CheckFailure("asset_content_version_mismatch")
+            checked += 1
+            if path in DEPENDENCIES:
+                child = DEPENDENCIES[path]
+                literals = re.findall(r"""["'](assets/[A-Za-z0-9_.?=/-]+)["']""", content.decode("utf-8"))
+                refs.append((required_asset(literals, child), child))
+        except (CheckFailure, HTTPError, URLError, OSError) as exc:
+            raise CheckFailure(path + ":" + failure_reason(exc)) from exc
+    return {"http_status": http_status, "bytes": len(body), "resources": checked,
+            "reason": "critical_controls_and_assets_available"}
 
 def check_lan():
     body, http_status = read_url(LAN_HEALTH, MAX_JSON_BYTES, {LAN_HEALTH}, "application/json")
@@ -312,9 +364,7 @@ def compact_json(record):
     return encoded
 
 
-def write_logs(directory, daily, encoded):
-    with daily.open("a", encoding="utf-8", newline="\n") as log:
-        log.write(encoded + "\n"); log.flush(); os.fsync(log.fileno())
+def write_latest(directory, encoded):
     temporary = None
     try:
         with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", newline="\n", dir=directory, prefix="latest-", suffix=".tmp", delete=False) as handle:
@@ -324,6 +374,24 @@ def write_logs(directory, daily, encoded):
     finally:
         if temporary is not None and temporary.exists():
             temporary.unlink()
+
+
+
+def write_logs(directory, daily, encoded):
+    with daily.open("a", encoding="utf-8", newline="\n") as log:
+        log.write(encoded + "\n"); log.flush(); os.fsync(log.fileno())
+    try:
+        write_latest(directory, encoded)
+    except OSError:
+        # A durable newer record already exists. Retire its stale projection.
+        (directory / "latest.json").unlink(missing_ok=True)
+        raise
+
+
+def config_key(args):
+    selected = (args.lan, args.receiver_status, args.receiver_max_age_minutes if args.receiver_status else None)
+    recipe = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
+    return hashlib.sha256(json.dumps([recipe, selected]).encode()).hexdigest()[:20]
 
 
 def main(argv=None):
@@ -336,10 +404,15 @@ def main(argv=None):
         daily = directory / ("monitor-" + now.strftime("%Y-%m-%d") + ".jsonl")
         with log_lock(directory):
             previous = existing_hour(daily, hour_key)
-            if previous and not args.force:
+            key = config_key(args)
+            if previous and previous.get("config_key") == key and not args.force:
                 code = previous.get("exit_code", 2)
                 if type(code) is not int or code not in (0, 1, 2):
                     raise ConfigError("daily_log_invalid_exit_code")
+                encoded = compact_json(previous)
+                latest = directory / "latest.json"
+                if not latest.is_file() or latest.stat().st_size > 8192 or latest.read_bytes() != (encoded + "\n").encode():
+                    write_latest(directory, encoded)
                 result = {"status": "skipped", "reason": "already_logged_for_hour", "hour_key": hour_key, "timezone": TZ_NAME,
                           "checked_at": now.isoformat(timespec="seconds"), "previous_status": previous.get("overall"), "exit_code": code}
                 print(compact_json(result)); return code
@@ -347,11 +420,15 @@ def main(argv=None):
             for name, suffix, ids, script in PAGES:
                 checks.append(run_check(name, "public_site", lambda s=suffix, i=ids, j=script: check_page(s, i, j), PUBLIC_BASE + suffix))
             if args.lan:
+                base = LAN_HEALTH[:-len("api/health")]
+                _, suffix, ids, script = PAGES[0]
+                checks.append(run_check("lan_order_page", "LAN_from_workstation_not_external_proof",
+                                        lambda: check_page(suffix, ids, script, base), base))
                 checks.append(run_check("lan_receiver_health", "LAN_from_workstation_not_external_proof", check_lan, LAN_HEALTH))
             if args.receiver_status:
                 checks.append(run_check("receiver_last_run", "local_status_file", lambda: check_receiver(args.receiver_status, args.receiver_max_age_minutes)))
             code = 2 if any(c["status"] == "error" for c in checks) else 1 if any(c["status"] != "healthy" for c in checks) else 0
-            result = {"schema": 1, "monitor": "FotoMag-site-and-receiver", "checked_at": now.isoformat(timespec="seconds"),
+            result = {"schema": 2, "config_key": key, "monitor": "FotoMag-site-and-receiver", "checked_at": now.isoformat(timespec="seconds"),
                       "timezone": TZ_NAME, "timezone_source": clock_source, "hour_key": hour_key, "forced": args.force,
                       "overall": {0: "healthy", 1: "unhealthy", 2: "error"}[code], "exit_code": code, "checks": checks}
             encoded = compact_json(result)

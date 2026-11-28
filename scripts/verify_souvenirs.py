@@ -3,6 +3,7 @@
 from html.parser import HTMLParser
 from pathlib import Path
 import sys
+from release_assets import asset_url
 ROOT=Path(__file__).resolve().parents[1]
 expected=[
 "Футболки с фото","Толстовки и худи","Кепки и бейсболки","Сумки-шопперы",
@@ -27,7 +28,7 @@ class Inspector(HTMLParser):
             self.values.append(a.get("value"))
         if "id" in a:self.ids.append(a["id"])
         if tag in ("iframe","style","object","embed"):self.errors.append("Unsafe element: "+tag)
-        if tag=="script" and a.get("src")!="assets/souvenirs.js":self.errors.append("Unexpected script")
+        if tag=="script" and a.get("src")!=asset_url(ROOT,"assets/souvenirs.js"):self.errors.append("Unexpected script")
         for k,v in attributes:
             if k.startswith("on") or k=="style":self.errors.append("Inline handler or styling")
 html=(ROOT/"souvenirs.html").read_text(encoding="utf-8")

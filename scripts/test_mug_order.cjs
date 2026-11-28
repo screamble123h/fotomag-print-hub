@@ -21,8 +21,24 @@ for (const item of items) {
   }
   if (item.sku) assert.ok(text.includes('Артикул: ' + item.sku));
   if (typeof item.price === 'number') assert.ok(text.includes(`Розничная цена за штуку: ${item.price} ₽`));
-  else assert.ok(text.includes('Розничная цена: уточним до оформления.'));
+  else assert.ok(text.includes('Стоимость уточним перед изготовлением.'));
 }
+const search = query => items.filter(item => mug.matchesProduct(item, query));
+assert.deepEqual(search('  ЗЕЛЁНЫЙ '), search('зеленый'));
+assert.ok(search('зеленый').length >= 16);
+assert.ok(search('ярко-синий').length >= 10);
+assert.ok(search('фиолетовый').some(item => item.sku === '22599'));
+assert.deepEqual(search('  Stackable    21371 ').map(item => item.sku), ['21371']);
+assert.equal(search('неизвестный артикул').length, 0);
+for (const sku of ['1365','2396','10731']) {
+  const product = items.find(item => item.sku === sku);
+  assert.equal(mug.color(product), 'Цвет уточняется');
+  assert.ok(mug.orderText(product, 2, '', base).includes('Цвет / вариант: Цвет уточняется'));
+}
+const disputed = items.find(item => item.sku === '1365');
+assert.doesNotMatch(mug.orderText(disputed, 2, '', base), /фиолетов|розов/i);
+assert.doesNotMatch(mug.orderText(disputed, 2, '', base), /Всего:/);
+assert.match(mug.orderText(items.find(item => item.sku === '10335'), 3, '', base), /Всего: 3.750 ₽/);
 const groups = new Map();
 for (const item of items) groups.set(item.series, mug.getGroup(item.series));
 assert.equal(groups.get('Цветные 330 мл'), 'Классические и цветные');
