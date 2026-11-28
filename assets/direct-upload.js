@@ -35,7 +35,7 @@
     state.fields.printOptions = options?.read(state.fields.kind).values;
     state.fields.consentVersion = field('consent')?.dataset.consentVersion || '';
   }
-  const hasDraft = () => Boolean(state.dirty || state.files.length || ['name','phone','comment'].some(key => state.fields?.[key]));
+  const hasDraft = () => state.dirty || state.files.length > 0 || ['name','phone','comment'].some(key => state.fields?.[key]);
   const locked = () => Boolean(state.sending || state.accepted || state.pending?.submitStarted || state.review);
   function getState() {
     return {sending:state.sending, pending:Boolean(state.pending || state.review), hasDraft:hasDraft(),
@@ -170,7 +170,7 @@
       state.ready = false; state.availability = 'Нет связи с приёмником. Проверьте Wi-Fi AGFA.';
     }
     const order = state.pending?.submitStarted ? state.pending.created : state.accepted || state.lookup;
-    if (!state.sending && order && !order.delivered) void pollStatus({created:order}, true);
+    if (!state.sending && order && !order.delivered) void pollStatus({created:order}, 0);
     controls(); return state.ready;
   }
   function validate(files) {
@@ -232,20 +232,19 @@
     status('Заявка ' + state.accepted.receipt + (pc ? ' доставлена на компьютер FotoMag.' : ' принята сервером. Ждём получения магазином.'));
     controls();
   }
-  async function pollStatus(attempt, immediate = false) {
+  async function pollStatus(attempt, first = 1) {
     stopPolling(); const run = pollRun, created = attempt.created;
-    if (!created) return;
-    for (let count = 0; count < 8 && run === pollRun; count++) {
-      const continuePolling = immediate && count === 0 || await new Promise(resolve => { pollWake = resolve; pollTimer = setTimeout(() => { pollWake = null; resolve(true); }, 5000); });
+    for (const seconds of [first, 4, 5, 10, 10, 10, 10, 5, 5, 5, 10, 15, 15]) {
+      const continuePolling = !seconds || await new Promise(resolve => { pollWake = resolve; pollTimer = setTimeout(() => { pollWake = null; resolve(true); }, seconds * 1000); });
       if (!continuePolling || run !== pollRun) return;
       try {
         const result = await readStatus(created, 'poll');
         if (run !== pollRun || result.receipt !== created.receipt) return;
         if (applyStatus(attempt, result) && result.status !== 'pending') return;
-      } catch (_) {}
+      } catch (_) { if (run !== pollRun) return; }
     }
-    if (run === pollRun && !state.accepted && !state.review)
-      status('Статус ' + created.receipt + ' неизвестен. Нажмите «Проверить соединение».');
+    if (run === pollRun)
+      status(created.receipt + (state.accepted ? ' принята сервером.' : ' пока без подтверждения.') + ' Нажмите «Проверить соединение».');
   }
   async function send(form) {
     if (state.sending || state.accepted || state.review) return;
@@ -288,12 +287,12 @@
       const created = attempt.created;
       if (attempt.submitStarted) {
         const current = await readStatus(created, 'send');
-        if (current.receipt !== created.receipt) throw new Error('Номер заявки не совпал.');
+        if (current.receipt !== created.receipt) throw new Error('Номер не совпал.');
         if (applyStatus(attempt, current)) {
           if (current.status === 'pending') void pollStatus(attempt);
           return;
         }
-        if (current.status !== 'uploading') throw new Error('Уточните статус у сотрудника.');
+        if (current.status !== 'uploading') throw new Error('Уточните статус.');
       }
       const total = totalSize(attempt.files);
       let sent = totalSize(attempt.files.slice(0, attempt.nextFile));

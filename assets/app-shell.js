@@ -41,7 +41,7 @@ const sequence=++uploadViewSequence;
 if(!uploadScriptPromise && !window.FotoMagDirectUpload) {
 uploadScriptPromise=new Promise((resolve, reject)=>{
 const script=document.createElement('script');
-script.src='assets/direct-upload.js?v=4a4c9ea02f0c1d75';
+script.src='assets/direct-upload.js?v=2f29d67ee1204d60';
 script.async=true;
 script.onload=()=>window.FotoMagDirectUpload ? resolve() : script.onerror();
 script.onerror=()=>{

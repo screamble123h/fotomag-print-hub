@@ -52,7 +52,7 @@ function fixture(options = {}) {
   const created = body => ({order_id:'order-1', receipt:'FM-TEST-1', upload_token:'test-only-token', files:body.files.map((file, i) => ({file_id:'file-' + i}))});
   async function fetch(url, init) {
     const requestPath = new URL(url).pathname, data = init.body ? JSON.parse(init.body) : undefined;
-    const call = {path:requestPath, method:init.method, data, auth:init.headers.Authorization, aborted:false}; requests.push(call);
+    const call = {path:requestPath, at:time, method:init.method, data, auth:init.headers.Authorization, aborted:false}; requests.push(call);
     if (requestPath === '/api/orders') createCount++;
     if (requestPath.endsWith('/submit')) submitCount++;
     if (requestPath.endsWith('/status')) statusCount++;
@@ -62,7 +62,7 @@ function fixture(options = {}) {
       if (init.signal.aborted) return abort();
       let body;
       try {
-        body = options.fetch?.({path:requestPath, data, createCount, submitCount, statusCount, created});
+        body = options.fetch?.({path:requestPath, time, data, createCount, submitCount, statusCount, created});
         if (body === HANG) return;
         if (body instanceof Error) throw body;
         if (body === undefined) {
@@ -136,8 +136,10 @@ async function prepare(f, files = [file('нейтральный.jpg'), file('д�
       if (path.endsWith('/status')) return offline ? new Error('Network offline') : {receipt:'FM-TEST-1', status:'received', downloaded_to_pc:true};
       if (path === '/api/health') return {accepting_uploads:offline};
     }});
-    await prepare(f); f.submit(); await flush(); await f.tick(40000);
-    assert.equal(f.requests.filter(r => r.path.endsWith('/status')).length, 8);
+    await prepare(f); f.submit(); await flush(); await f.tick(150000);
+    const reads = f.requests.filter(r => r.path.endsWith('/status'));
+    assert.ok(reads.length >= 8 && reads.at(-1).at >= 100000);
+    assert.match(f.api.getState().status, /без подтверждения.*Проверить соединение/);
     assert.equal(f.api.getState().received, false);
     offline = false; f.click('upload-recheck'); await flush();
     assert.equal(f.api.getState().receipt, 'FM-TEST-1');
@@ -147,6 +149,28 @@ async function prepare(f, files = [file('нейтральный.jpg'), file('д�
     assert.equal(f.puts.length, 2);
     console.log('PASS A01/T02: exhausted status retries, lost submit, closed intake, original order delivered');
   }
+  for (const writtenAt of [55000, 61000, 65000, 90000, Infinity]) {
+    const f = fixture({fetch:({path, time}) => path.endsWith('/status') ? {
+      receipt:'FM-TEST-1', status:time >= writtenAt ? 'received' : 'pending', downloaded_to_pc:time >= writtenAt
+    } : undefined});
+    await prepare(f); f.submit(); await flush(); await f.tick(150000);
+    const reads = f.requests.filter(r => r.path.endsWith('/status'));
+    assert.ok(reads[0].at <= 2000, 'First automatic lookup within two seconds');
+    assert.equal(f.api.getState().receipt, 'FM-TEST-1');
+    assert.equal(f.requests.filter(r => r.path === '/api/orders').length, 1);
+    assert.equal(f.requests.filter(r => r.path.endsWith('/submit')).length, 1);
+    assert.equal(f.puts.length, 2);
+    if (Number.isFinite(writtenAt)) {
+      assert.match(f.api.getState().status, /доставлена на компьютер/);
+      assert.ok(reads.at(-1).at >= writtenAt && reads.at(-1).at <= writtenAt + 15000);
+    } else {
+      assert.ok(reads.at(-1).at >= 100000 && reads.length <= 16);
+      assert.match(f.api.getState().status, /принята сервером.*Проверить соединение/);
+      assert.doesNotMatch(f.api.getState().status, /доставлена на компьютер/);
+    }
+    assert.equal(f.timers.size, 0);
+  }
+  console.log('PASS automatic status spans the one-minute receiver cycle; same receipt at 55/61/65/90 s; action after timeout');
   for (const slot of ['file-0', '', 'невозможный', 123, null]) {
     const f = fixture({fetch:({path, data, created}) => {
       if (path === '/api/orders') return {...created(data), files:[{file_id:'file-0'}, {file_id:slot}]};
