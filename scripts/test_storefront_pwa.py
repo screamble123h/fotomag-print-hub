@@ -5,7 +5,7 @@ from shutil import which
 from playwright.sync_api import expect, sync_playwright
 
 from test_personal_contacts import local_site
-from test_responsive import assert_no_horizontal_overflow, check_home_layout
+from test_responsive import assert_no_horizontal_overflow, check_dialog_close_preserves_new_focus, check_home_layout
 
 
 def main():
@@ -16,6 +16,7 @@ def main():
         page = context.new_page()
         page.goto(url)
         check_home_layout(page)
+        check_dialog_close_preserves_new_focus(page)
         assert_no_horizontal_overflow(page)
         assert page.evaluate("navigator.serviceWorker.getRegistrations().then(items => items.length)") == 0
         page.get_by_role("heading", name="Отзывы о FotoMag").scroll_into_view_if_needed()

@@ -4,7 +4,7 @@
   const key = 'fotomag.order.v1';
   const kinds = ['photos', 'documents', 'id450'];
   const formats = ['35x45', '3x4', '4x6'];
-  const stages = ['submitted', 'accepted', 'delivered'];
+  const stages = ['submitted', 'accepted', 'delivered', 'conflict'];
   function settings(input) {
     if (!input || !kinds.includes(input.kind)) return null;
     const draft = {kind:input.kind, format:formats.includes(input.format) ? input.format : '35x45',
@@ -13,6 +13,7 @@
     if (print && Object.keys(print).length) draft.printOptions = print;
     if (typeof input.receipt === 'string' && /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(input.receipt) && stages.includes(input.stage)) {
       draft.receipt = input.receipt;
+      if (typeof input.manifest === 'string' && /^[0-9a-f]{64}$/.test(input.manifest)) draft.manifest = input.manifest;
       draft.stage = input.stage;
       if (typeof input.orderId === 'string' && /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(input.orderId)
           && typeof input.statusToken === 'string' && /^st1\.[a-f0-9]{64}$/.test(input.statusToken)
@@ -44,21 +45,33 @@
     } catch (_) { return false; }
   }
   function message(draft) {
-    const stages = {submitted:'результат отправки неизвестен', accepted:'принята сервером', delivered:'доставлена на компьютер'};
+    const stages = {conflict:'состав не совпал', submitted:'результат отправки неизвестен', accepted:'принята сервером', delivered:'доставлена на компьютер'};
     if (draft.receipt) return 'Сохранена квитанция ' + draft.receipt + '. По предыдущей проверке: ' + stages[draft.stage] + '. Для уточнения сообщите номер сотруднику.';
     return 'Параметры восстановлены.' + (draft.hadFiles ? ' Выберите файлы заново.' : '');
   }
   function restore() {
     const saved = read();
     if (!saved) return null;
-    const lookup = saved.statusToken && {receipt:saved.receipt, order_id:saved.orderId,
+    const lookup = saved.stage !== 'conflict' && saved.statusToken && {receipt:saved.receipt, order_id:saved.orderId, manifest:saved.manifest,
       status_token:saved.statusToken, status_expires_at:saved.expires};
     return {fields:{...saved, name:'', phone:'', consent:false}, dirty:true, review:saved.receipt || '', lookup, message:message(saved)};
   }
   function capture(fields, hadFiles, stage, order = {}) {
     const {kind, format, comment, printOptions} = fields;
-    return write({kind, format, comment, printOptions, hadFiles, stage, receipt:order.receipt, orderId:order.order_id,
+    return write({kind, format, comment, printOptions, hadFiles, stage, receipt:order.receipt, orderId:order.order_id, manifest:order.manifest,
       statusToken:order.status_token !== order.upload_token ? order.status_token : undefined, expires:order.status_expires_at});
   }
-  window.FotoMagOrderSession = Object.freeze({read, capture, restore, clear:() => write(null)});
+  async function digest(data) {
+    const bytes = new Uint8Array(await crypto.subtle.digest('SHA-256', data));
+    return Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
+  }
+  async function confirm(order, files) {
+    const revision = order.confirmation_revision;
+    if (!crypto.subtle || typeof revision !== 'string' || !/^[a-f0-9]{32}$/.test(revision)) throw new Error('Редакция заказа не подтверждена.');
+    const sha256 = [];
+    for (const file of files) sha256.push(await digest(await file.arrayBuffer()));
+    order.manifest = await digest(new TextEncoder().encode(['manifest-v1', revision, ...sha256].join('\n')));
+    return {revision, sha256};
+  }
+  window.FotoMagOrderSession = Object.freeze({read, capture, restore, confirm, clear:() => write(null)});
 })();

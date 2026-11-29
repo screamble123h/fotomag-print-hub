@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
-const {webcrypto} = require('node:crypto');
+const {createHash, webcrypto} = require('node:crypto');
 const source = fs.readFileSync(path.join(__dirname, '../assets/direct-upload.js'), 'utf8');
 const sessionSource = fs.readFileSync(path.join(__dirname, '../assets/order-session.js'), 'utf8');
 const response = (body, status = 200) => ({ok:status >= 200 && status < 300, status, json:async () => body});
@@ -97,7 +97,7 @@ function fixture(options = {}) {
     window.sessionStorage = options.storage;
     window.dispatchEvent = () => {};
   }
-  const context = vm.createContext({document, window, fetch, XMLHttpRequest:XHR, URL, Event, AbortController, crypto:webcrypto, Uint8Array,
+  const context = vm.createContext({document, window, fetch, XMLHttpRequest:XHR, URL, Event, AbortController, crypto:webcrypto, Uint8Array, TextEncoder,
     setTimeout:(fn, delay) => { const id = ++timerId; timers.set(id, {at:time + delay, fn}); return id; }, clearTimeout:id => timers.delete(id)});
   if (options.storage) vm.runInContext(sessionSource, context, {filename:'order-session.js'});
   vm.runInContext(source, context, {filename:'direct-upload.js'});
@@ -129,6 +129,47 @@ async function prepare(f, files = [file('нейтральный.jpg'), file('д�
 }
 
 (async () => {
+  {
+    const revision = 'ab'.repeat(16), statusToken = 'st1.' + 'c'.repeat(64);
+    const hash = value => createHash('sha256').update(value).digest('hex');
+    const bytes = [Buffer.from('%PDF-A'), Buffer.from('%PDF-B')];
+    const hashes = bytes.map(hash);
+    const manifest = hash(['manifest-v1', revision, ...hashes].join('\n'));
+    const files = bytes.map(data => Object.assign(new Blob([data]), {name:'neutral.pdf'}));
+    for (const conflictAt of ['none','submit','reload']) {
+      const values = new Map();
+      const storage = {getItem:key => values.get(key) ?? null, setItem:(key,value) => values.set(key,value), removeItem:key => values.delete(key)};
+      const f = fixture({storage, fetch:({path, data, created}) => {
+        if (path === '/api/health') return {accepting_uploads:true, confirmation_protocol:'manifest-v1'};
+        if (path === '/api/orders') return {...created(data), confirmation_revision:revision, status_token:statusToken,
+          status_expires_at:Math.floor(Date.now()/1000) + 3600};
+        if (path.endsWith('/submit')) return {received:true, receipt:'FM-TEST-1', confirmed_manifest:conflictAt === 'submit' ? '0'.repeat(64) : manifest};
+      }});
+      await prepare(f, files); f.submit();
+      // Native WebCrypto completes outside the simulated clock.
+      for (let n = 0; n < 100 && f.api.getState().sending; n++) await new Promise(resolve => setTimeout(resolve, 10));
+      assert.equal(f.api.getState().sending, false);
+      assert.equal(f.requests.filter(r => r.path === '/api/orders').length, 1);
+      assert.equal(f.requests.find(r => r.path === '/api/orders').data.confirmation_protocol, 'manifest-v1');
+      assert.deepEqual(f.puts.map(r => r.file), files);
+      assert.deepEqual(f.requests.filter(r => r.path.endsWith('/submit')).map(r => r.data), [{revision,sha256:hashes}]);
+      assert.equal(f.session.read().manifest, manifest);
+      assert.equal(f.api.getState().received, conflictAt !== 'submit');
+      if (conflictAt === 'submit') assert.match(f.api.getState().status, /состав изменился/);
+      const next = fixture({storage, fetch:({path}) => {
+        if (path.endsWith('/status')) return {receipt:'FM-TEST-1', status:'received', downloaded_to_pc:true,
+          confirmed_manifest:conflictAt === 'reload' ? '0'.repeat(64) : manifest};
+      }});
+      await flush(); next.submit(); await flush();
+      assert.equal(next.requests.filter(r => r.method !== 'GET').length, 0);
+      assert.equal(next.puts.length, 0);
+      const reads = next.requests.filter(r => r.path.endsWith('/status'));
+      assert.deepEqual(reads.map(r => r.auth), conflictAt === 'submit' ? [] : ['Bearer ' + statusToken]);
+      assert.equal(next.session.read().stage, conflictAt === 'none' ? 'delivered' : 'conflict');
+      assert.match(next.api.getState().status, conflictAt === 'none' ? /доставлена на компьютер/ : /состав/);
+    }
+    console.log('PASS T42 negotiated manifest binds ordered file bytes and revision; conflicting submit and F5 cannot confirm an order');
+  }
   {
     let offline = true;
     const f = fixture({fetch:({path}) => {

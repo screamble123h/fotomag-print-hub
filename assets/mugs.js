@@ -64,10 +64,10 @@ function keepDraft(){if(state.sku)drafts.set(state.sku,{qty:state.qty,note:state
 const getItem=()=>data?.items.find(p=>itemKey(p)===state.sku);
 const getSeries=()=>series.find(s=>s.name===state.series);
 const variants=()=>data.items.filter(p=>p.series===state.series && matchesProduct(p,state.search));
-const safeImg=p=>p?.image?'<img loading="lazy" decoding="async" src="'+esc(p.image)+'" alt="'+esc(p.name)+'">':'<span class="image-pending" aria-label="Фотография готовится">☕</span>';
+const safeImg=p=>p?.image?'<img loading="lazy" decoding="async" src="'+esc(p.image)+'" alt="'+esc(p.name)+'">':'<span class="image-pending" role="img" aria-label="Фотография готовится">☕</span>';
 function pageControls(n,total,kind){
  const pages=Math.ceil(total/PAGE);if(pages<=1)return'';
- return '<div class="pager"><button type="button" data-page="'+esc(kind)+'" data-delta="-1" '+(n===0?'disabled':'')+' aria-label="Предыдущая страница">Назад</button><span>'+(n+1)+' / '+pages+'</span><button type="button" data-page="'+esc(kind)+'" data-delta="1" '+(n>=pages-1?'disabled':'')+' aria-label="Следующая страница">Вперёд</button></div>';
+ return '<div class="pager"><button type="button" data-page="'+esc(kind)+'" data-delta="-1" '+(n===0?'disabled':'')+' aria-label="Назад, предыдущая страница">Назад</button><span>'+(n+1)+' / '+pages+'</span><button type="button" data-page="'+esc(kind)+'" data-delta="1" '+(n>=pages-1?'disabled':'')+' aria-label="Вперёд, следующая страница">Вперёд</button></div>';
 }
 function renderSeries(){
  const q=searchText(state.search);
@@ -77,7 +77,7 @@ function renderSeries(){
  const view=list.slice(state.seriesPage*PAGE,(state.seriesPage+1)*PAGE);
  steps.page.textContent='Серии '+(view.length?state.seriesPage*PAGE+1:0)+'–'+Math.min(list.length,(state.seriesPage+1)*PAGE)+' из '+list.length;
  const gs=[...new Set(['Все',...series.map(x=>x.group),state.filter])];
- root.innerHTML=(routeMessage?'<p class="help" role="status">'+esc(routeMessage)+'</p>':'')+'<div class="chips" aria-label="Категории кружек">'+gs.map(g=>'<button type="button" class="chip" data-filter="'+esc(g)+'" aria-pressed="'+(g===state.filter)+'">'+esc(g)+'</button>').join('')+'</div>'+
+ root.innerHTML=(routeMessage?'<p class="help" role="status">'+esc(routeMessage)+'</p>':'')+'<div class="chips" role="group" aria-label="Категории кружек">'+gs.map(g=>'<button type="button" class="chip" data-filter="'+esc(g)+'" aria-pressed="'+(g===state.filter)+'">'+esc(g)+'</button>').join('')+'</div>'+
  '<div class="search"><input id="searchInput" type="search" placeholder="Серия, цвет или артикул…" aria-label="Поиск по названию, серии, цвету или артикулу" value="'+esc(state.search)+'">'+(q||state.filter!=='Все'?'<button type="button" class="chip" data-filter="Все" data-reset-search>Сбросить</button>':'')+'</div>'+
  '<div class="tile-grid">'+view.map(s=>{const found=matching.filter(p=>p.series===s.name),p=found[0];return '<article class="tile"><div class="tile-image">'+safeImg(p)+'</div><div class="tile-name">'+esc(s.name)+'</div><div class="tile-caption">Вариантов: '+found.length+' · '+esc(s.group)+'</div><button class="tile-action" type="button" data-series="'+esc(s.name)+'">Цвета и артикулы</button></article>'}).join('')+'</div>'+
  (!list.length?'<div class="empty-state"><p role="status">'+esc(q?'По вашему запросу ничего не найдено. Попробуйте другое название или артикул.':'В категории «'+state.filter+'» пока нет подтверждённых моделей. Наличие и варианты можно уточнить у FotoMag.')+'</p><a class="copy" href="./#direct">Уточнить у FotoMag</a><button class="copy" type="button" data-filter="Все" data-reset-search>Все серии</button></div>':'')+pageControls(state.seriesPage,list.length,'series')+'<p class="help">Названия серий сохранены из каталога «Сублимагии». Белая классическая кружка FotoMag — отдельная позиция за 650 ₽.</p>';
@@ -264,7 +264,7 @@ $('photoClose').addEventListener('click',closeZoom);
 $('photoPrev').addEventListener('click',()=>movePhoto(-1));$('photoNext').addEventListener('click',()=>movePhoto(1));
 zoom.addEventListener('cancel',e=>{e.preventDefault();closeZoom()});
 window.addEventListener('keydown',e=>{if(!zoom.open)return;if(e.key==='ArrowRight'){e.preventDefault();movePhoto(1)}if(e.key==='ArrowLeft'){e.preventDefault();movePhoto(-1)}});
-fetch('assets/mug-catalog.json?v=ce3c88f19db3ac29',{cache:'no-store'}).then(r=>{if(!r.ok)throw Error('HTTP '+r.status);return r.json()}).then(j=>{
+fetch('assets/mug-catalog.json?v=f4bb2fdd2f41f7c0',{cache:'no-store'}).then(r=>{if(!r.ok)throw Error('HTTP '+r.status);return r.json()}).then(j=>{
  if(!j.items||j.items.length!==139)throw Error('Неверный формат каталога');
  data=j;const groups=new Map();
  for(const p of j.items){const value=groups.get(p.series)||{name:p.series,count:0,group:getGroup(p.series)};value.count++;groups.set(p.series,value)}
