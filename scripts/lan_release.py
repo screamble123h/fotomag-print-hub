@@ -516,6 +516,7 @@ def verify(commit: str, control: Path, release: Path) -> dict:
         raise ReleaseError("Live configuration does not select this release.")
     critical = ["index.html", "privacy.html", "mugs.html", "souvenirs.html", "site.webmanifest",
                 "assets/app-shell.css", "assets/home-v5.css", "assets/app-shell.js", "assets/direct-upload.js",
+                "assets/upload-preview.css", "assets/upload-preview.js",
                 "assets/mugs.css", "assets/mugs.js", "assets/souvenirs.css", "assets/souvenirs.js",
                 "assets/mug-catalog.json", "assets/fotomag_logo_official.svg", "assets/mugs/10335.webp"]
     if "sw.js" in manifest["files"]:

@@ -51,7 +51,14 @@ PAGES = (
 
 STYLES = {"": ("assets/app-shell.css", "assets/home-v5.css"),
           "mugs.html": ("assets/mugs.css",), "souvenirs.html": ("assets/souvenirs.css",)}
-DEPENDENCIES = {"assets/app-shell.js": "assets/direct-upload.js", "assets/mugs.js": "assets/mug-catalog.json"}
+DEPENDENCIES = {
+    "assets/app-shell.js": (
+        "assets/direct-upload.js",
+        "assets/upload-preview.js",
+        "assets/upload-preview.css",
+    ),
+    "assets/mugs.js": ("assets/mug-catalog.json",),
+}
 AUX_SCRIPTS = ("assets/order-session.js", "assets/print-options.js", "assets/client-tools.js")
 ROOT = Path(__file__).resolve().parents[1]
 VERSION = re.compile(r"v=(?:[0-9a-f]{16}|1128b)\Z")
@@ -242,9 +249,9 @@ def check_page(suffix, expected_ids, script, base=PUBLIC_BASE):
                 raise CheckFailure("asset_content_version_mismatch")
             checked += 1
             if path in DEPENDENCIES:
-                child = DEPENDENCIES[path]
                 literals = re.findall(r"""["'](assets/[A-Za-z0-9_.?=/-]+)["']""", content.decode("utf-8"))
-                refs.append((required_asset(literals, child), child))
+                for child in DEPENDENCIES[path]:
+                    refs.append((required_asset(literals, child), child))
         except (CheckFailure, HTTPError, URLError, OSError) as exc:
             raise CheckFailure(path + ":" + failure_reason(exc)) from exc
     return {"http_status": http_status, "bytes": len(body), "resources": checked,

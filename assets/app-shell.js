@@ -36,22 +36,43 @@ let active='home';
 let returnFocus=null;
 let uploadScriptPromise, uploadFailures=0;
 let uploadViewSequence=0;
+function loadUploadScript(src,type) {
+return new Promise((resolve,reject)=>{
+const script=document.createElement('script');
+script.src=src;if(type) script.type=type;
+script.onload=()=>resolve(script);script.onerror=()=>{script.remove();reject();};
+document.head.appendChild(script);
+});
+}
+function loadUploadStyle() {
+const old=document.getElementById('upload-preview-style');
+if(old) return old.sheet ? Promise.resolve(old) : new Promise((resolve,reject)=>{
+old.addEventListener('load',()=>resolve(old),{once:true});old.addEventListener('error',reject,{once:true});
+});
+return new Promise((resolve,reject)=>{
+const link=document.createElement('link');link.id='upload-preview-style';link.rel='stylesheet';
+link.href='assets/upload-preview.css?v=9087fc2270cdba1d';
+link.onload=()=>resolve(link);link.onerror=()=>{link.remove();reject();};
+document.head.appendChild(link);
+});
+}
 function initUploadView() {
 const sequence=++uploadViewSequence;
 if(!uploadScriptPromise && !window.FotoMagDirectUpload) {
-uploadScriptPromise=new Promise((resolve, reject)=>{
-const script=document.createElement('script');
-script.src='assets/direct-upload.js?v=b79f0c6bb0435d9b';
-if(uploadFailures) script.src+='&retry='+uploadFailures;
-script.type='module';
-script.onload=()=>window.FotoMagDirectUpload ? resolve() : script.onerror();
-script.onerror=()=>{
+const retry=uploadFailures ? '&retry='+uploadFailures : '';
+void Promise.all([
+loadUploadStyle(),
+window.FotoMagUploadPreview ? Promise.resolve() : loadUploadScript('assets/upload-preview.js?v=4b03c70a9616be2f'+retry)
+]).then(()=>{
+window.FotoMagPreviewReady=true;
+window.FotoMagDirectUpload?.refreshPreviews?.();
+}).catch(()=>{window.FotoMagPreviewReady=false;window.FotoMagUploadPreview?.release?.();});
+uploadScriptPromise=loadUploadScript('assets/direct-upload.js?v=72fb648a0638d466'+retry,'module').then(()=>{
+if(!window.FotoMagDirectUpload) throw new Error('Upload unavailable');
+}).catch(error=>{
 uploadFailures++;
-script.remove();
 uploadScriptPromise=null;
-reject(new Error('Upload unavailable'));
-};
-document.head.appendChild(script);
+throw error;
 });
 }
 Promise.resolve(uploadScriptPromise).then(()=>{

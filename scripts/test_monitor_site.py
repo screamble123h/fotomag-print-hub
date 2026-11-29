@@ -45,7 +45,8 @@ class PublicPageMonitorTests(unittest.TestCase):
                     monitor.check_page(suffix, ids, script)
 
     def test_missing_required_remote_content_fails_after_good_html(self):
-        for path in ("assets/direct-upload.js", "assets/home-v5.css", "assets/mug-catalog.json"):
+        for path in ("assets/direct-upload.js", "assets/upload-preview.js", "assets/upload-preview.css",
+                     "assets/home-v5.css", "assets/mug-catalog.json"):
             def fetch(url, *args):
                 if urlsplit(url).path.endswith(path):
                     raise HTTPError(url, 404, "Not found", {}, None)

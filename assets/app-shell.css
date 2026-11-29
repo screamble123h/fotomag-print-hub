@@ -19,7 +19,7 @@ h1 span{background:var(--yellow);padding:0 5px 3px;border-radius:4px}
 .dock-btn{border:0;border-radius:13px;background:transparent;min-height:53px;color:#77736c;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:4px;font-size:10px;font-weight:700;transition:transform .1s,background .1s}
 .dock-btn svg{width:20px;height:20px}
 .dock-btn.is-active{background:#fff0ad;color:#1d1a15}
-.dock-btn:active,.dock-btn.pressed{transform:translateY(3px) scale(.93);background:#ffe26f;box-shadow:inset 0 3px 7px #0002}
+.dock-btn:active,.dock-btn.pressed{transform:translateY(3px) scale(.93);background:#ffe26f;color:#1d1a15;box-shadow:inset 0 3px 7px #0002}
 .sheet{border:0;padding:0;width:min(400px,calc(100vw - 22px));max-height:min(690px,88dvh);color:var(--ink);border-radius:28px 28px 24px 24px;box-shadow:0 22px 70px #0008;position:fixed;bottom:14px;top:auto;margin:0 auto;overflow:hidden;background:#fff}
 .sheet::backdrop{background:#141414a3;backdrop-filter:blur(4px)}
 .sheet[open]{animation:sheetRise .24s cubic-bezier(.2,.85,.2,1)}
@@ -135,7 +135,7 @@ button, a{-webkit-tap-highlight-color:transparent;touch-action:manipulation}
 html{scroll-behavior:auto}
 .sheet[open]{animation:none}
 }
-.quick-bot:hover,.quick-bot:focus-visible{background:#fff1bb}
+.quick-bot:hover,.quick-bot:focus-visible,#quick-mail:hover{filter:brightness(1.12)}
 .quick-bot:active,.quick-bot.pressed{transform:translateY(3px) scale(.98);box-shadow:inset 0 2px 5px #0002}
 .app-grid{gap:12px 12px}
 .app-tile{height:156px}

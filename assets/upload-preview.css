@@ -1,0 +1,7 @@
+.upload-preview{grid-column:1/-1;display:grid;grid-template-columns:5.4rem minmax(0,1fr);gap:.65rem;align-items:center;margin-top:.3rem;padding-top:.55rem;border-top:1px solid #e2dac5}
+.upload-preview img{width:5.4rem;aspect-ratio:var(--preview-ratio,3 / 2);object-fit:contain;background:#eceff1;border-radius:.45rem}
+.upload-preview.is-crop img{object-fit:cover}
+.upload-preview small{font-size:.78rem;line-height:1.4;color:#4c5156}
+.upload-preview small.is-warning{color:#8a3515;font-weight:750}
+.upload-file-list:has(.upload-preview){max-height:18rem}
+@media(max-width:380px){.upload-preview{grid-template-columns:4.3rem minmax(0,1fr)}.upload-preview img{width:4.3rem}}

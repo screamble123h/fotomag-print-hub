@@ -44,8 +44,9 @@ def main():
         }""")
         assert all(path.startswith('/assets/') or path in ('/index.html', '/privacy.html', '/mugs.html',
                    '/souvenirs.html', '/site.webmanifest', '/.offline-shell-ready') for path in stored), stored
-        for file in ('/assets/direct-upload.js', '/assets/mug-catalog.json', '/assets/print-options.js',
-                     '/assets/souvenirs.js', '/assets/order-session.js'):
+        for file in ('/assets/direct-upload.js', '/assets/upload-preview.js', '/assets/upload-preview.css',
+                     '/assets/mug-catalog.json', '/assets/print-options.js', '/assets/souvenirs.js',
+                     '/assets/order-session.js'):
             assert file in stored, (file, stored)
         page.goto(url + "souvenirs.html")
         page.locator("#gift-group-1 summary").click()

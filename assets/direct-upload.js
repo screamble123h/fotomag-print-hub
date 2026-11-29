@@ -17,6 +17,7 @@ try {
 const state = {view:false, files:[], fileStates:[], fields:null, dirty:false, sending:false, cancelled:false,
   pending:null, accepted:null, ready:false, message:'', error:false, availability:'', progress:null};
 const tab = window.FotoMagOrderSession, options = window.FotoMagPrintOptions;
+const preview = () => window.FotoMagPreviewReady === true ? window.FotoMagUploadPreview : null;
 Object.assign(state, tab?.restore());
 function saveDraft(stage, order) {
   tab?.capture(state.fields, Boolean(state.files.length), stage, order);
@@ -76,6 +77,13 @@ function updateFiles() {
     item.append(name, size); list.appendChild(item);
   }
   options?.decorateFiles?.(list, state.fileStates);
+  refreshPreviews();
+}
+function refreshPreviews() {
+  if (!state.view) return;
+  const kind = field('kind')?.value || '';
+  const print = options?.read(kind)?.values || {};
+  preview()?.render(field('file-list'), state.files, {kind, format:print.format, framing:print.framing});
 }
 function markFile(index, message) {
   state.fileStates[index] = message;
@@ -110,7 +118,7 @@ function restore() {
   if (input && state.files.length && typeof DataTransfer !== 'undefined') {
     try { const files = new DataTransfer(); state.files.forEach(file => files.items.add(file)); input.files = files.files; } catch (_) {}
   }
-  updateFiles(); updateKindChoices(); status(state.message, state.error); controls();
+  updateKindChoices(); updateFiles(); status(state.message, state.error); controls();
 }
 function onView() {
   const node = form();
@@ -127,7 +135,7 @@ function onView() {
   if (endpoint) void recheck();
   else { state.ready = false; state.availability = 'Прямая отправка работает при подключении к Wi-Fi AGFA.'; controls(); }
 }
-function onLeave() { snapshot(); state.view = false; return getState(); }
+function onLeave() { snapshot(); preview()?.release(); state.view = false; return getState(); }
 function abortBucket(bucket) { for (const controller of requests[bucket]) controller.abort(); }
 function stopPolling() {
   pollRun++; clearTimeout(pollTimer); pollTimer = null;
@@ -367,7 +375,7 @@ document.addEventListener('click', event => {
   if (button.id === 'upload-new') { newOrder(); return; }
   if (locked()) return;
   const kind = button.dataset.uploadChoice;
-  if (['photos','documents','id450'].includes(kind) && field('kind')) { field('kind').value = kind; state.dirty = true; snapshot(); saveDraft(); rememberChoice(); updateKindChoices(); controls(); }
+  if (['photos','documents','id450'].includes(kind) && field('kind')) { field('kind').value = kind; state.dirty = true; snapshot(); saveDraft(); rememberChoice(); updateKindChoices(); refreshPreviews(); controls(); }
 });
 const inputChanged = event => {
   if (!state.view || !event.target.closest('#direct-upload-form') || locked()) return;
@@ -378,10 +386,12 @@ const inputChanged = event => {
   }
   state.dirty = true; snapshot(); saveDraft();
   if (event.target.id === 'upload-format' || event.target.id === 'upload-kind') { rememberChoice(); updateKindChoices(); }
+  if (event.target.id === 'upload-kind' || event.target.id === 'upload-format' || /^print-photos-(format|framing)$/.test(event.target.id)) refreshPreviews();
   controls();
 };
 document.addEventListener('change', inputChanged); document.addEventListener('input', inputChanged);
 document.addEventListener('submit', event => { if (event.target.id === 'direct-upload-form') { event.preventDefault(); void send(event.target); } });
 window.addEventListener('beforeunload', event => { if (state.sending) { event.preventDefault(); event.returnValue = ''; } });
-window.FotoMagDirectUpload = Object.freeze({onView, onLeave, getState, cancel, recheck, newOrder});
+window.addEventListener('pagehide', () => preview()?.release());
+window.FotoMagDirectUpload = Object.freeze({onView, onLeave, getState, cancel, recheck, newOrder, refreshPreviews});
 onView();
