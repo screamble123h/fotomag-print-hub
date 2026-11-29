@@ -11,6 +11,7 @@ HTML=ROOT/'index.html'
 CSS=ROOT/'assets/app-shell.css'
 JS=ROOT/'assets/app-shell.js'
 UPLOAD_JS=ROOT/'assets/direct-upload.js'
+PREVIEW_JS=ROOT/'assets/upload-preview.js'
 errors=[]
 if update(ROOT):
     errors.append('Asset versions are stale; run scripts/release_assets.py --write')
@@ -18,7 +19,7 @@ try:
     check_consent(ROOT)
 except ValueError as error:
     errors.append(str(error))
-for f in (HTML,CSS,JS,UPLOAD_JS,ROOT/'assets/fotomag_logo_official.svg',ROOT/'assets/FotoMag_FACADE_APPROVED_web.webp',ROOT/'site.webmanifest'):
+for f in (HTML,CSS,JS,UPLOAD_JS,PREVIEW_JS,ROOT/'assets/fotomag_logo_official.svg',ROOT/'assets/FotoMag_FACADE_APPROVED_web.webp',ROOT/'site.webmanifest'):
     if not f.exists():errors.append('Required asset missing: '+str(f.relative_to(ROOT)))
 if errors:
     print('\n'.join(errors));sys.exit(1)
@@ -26,6 +27,7 @@ html=HTML.read_text(encoding='utf-8')
 css=CSS.read_text(encoding='utf-8')
 js=JS.read_text(encoding='utf-8')
 upload_js=UPLOAD_JS.read_text(encoding='utf-8')
+preview_js=PREVIEW_JS.read_text(encoding='utf-8')
 allowed_hosts={'vk.com','t.me','max.ru','yandex.com','kantstovary-dlja-shkoly-i.clients.site'}
 store_2gis='https://2gis.ru/izhevsk/firm/70000001061965152'
 required_links={
@@ -147,6 +149,7 @@ if len(a.scripts)!=1+len(approved_scripts) or [tag['src'] for tag in a.scripts i
 if asset_url(ROOT,'assets/direct-upload.js') not in js:errors.append('Lazy-loaded upload handler route missing')
 if 'innerHTML' in js or 'eval(' in js or 'new Function(' in js or 'document.write(' in js:errors.append('Unsafe dynamic executable HTML')
 if any(x in upload_js for x in ('innerHTML','eval(','new Function(','document.write(','localStorage','sessionStorage','document.cookie')):errors.append('Forbidden browser capability in upload script')
+if any(x in preview_js for x in ('innerHTML','eval(','new Function(','document.write(','localStorage','sessionStorage','document.cookie','fetch(','XMLHttpRequest')):errors.append('Forbidden browser capability in preview script')
 if any(x in js for x in ('XMLHttpRequest','localStorage','sessionStorage','fetch(')):errors.append('Unexpected data transfer/storage capability')
 if '.app-tile.pressed' not in css or '.dock-btn.pressed' not in css or '.quick-bot.pressed' not in css:errors.append('Smartphone press animation missing')
 if 'history.pushState' not in js or "'#direct':'personal'" not in js:errors.append('Old deep-link compatibility missing')

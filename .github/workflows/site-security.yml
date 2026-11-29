@@ -39,6 +39,7 @@ jobs:
           node scripts/test_mug_order.cjs
           node scripts/test_direct_upload.cjs
           node scripts/test_print_options.cjs
+          node scripts/test_upload_preview.cjs
       - name: Test smartphone navigation and disabled upload in Chrome
         run: |
           python3 -m venv "$RUNNER_TEMP/fotomag-browser"

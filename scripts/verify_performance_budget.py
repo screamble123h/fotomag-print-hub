@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Static-first page performance budget; complements real tests on RU mobile networks.
 November 2026 reliability release: readable controls and restored order context.
-Initial assets stay under 108 kB. The upload controller loads only on demand;
-its 24 kB cap includes cancellation, resumable attempts and receipt preservation.
+Initial assets stay under 111 kB. The extra 3 kB funds the desktop/mobile action-first
+hero without remote fonts or media. Upload and preview code load only on demand.
 """
 from pathlib import Path
 from html.parser import HTMLParser
@@ -13,9 +13,11 @@ ROOT = Path(__file__).resolve().parents[1]
 BUDGETS = {
     "index.html": 45_000,
     "assets/app-shell.css": 35_000,
-    "assets/home-v5.css": 7_500,
-    "assets/app-shell.js": 16_000,
-    "assets/direct-upload.js": 24_000,
+    "assets/home-v5.css": 8_400,
+    "assets/app-shell.js": 17_000,
+    "assets/direct-upload.js": 25_000,
+    "assets/upload-preview.js": 6_500,
+    "assets/upload-preview.css": 1_200,
     "assets/fotomag_logo_official.svg": 10_000,
 }
 
@@ -44,17 +46,18 @@ errors = []
 html = (ROOT / "index.html").read_text(encoding="utf-8")
 imports = InitialCode()
 imports.feed(html)
-initial = (set(BUDGETS) - {"assets/direct-upload.js"}) | imports.paths
+LAZY = {"assets/direct-upload.js", "assets/upload-preview.js", "assets/upload-preview.css"}
+initial = (set(BUDGETS) - LAZY) | imports.paths
 initial_total = sum((ROOT / name).stat().st_size for name in initial)
-total = sum((ROOT / name).stat().st_size for name in initial | {"assets/direct-upload.js"})
+total = sum((ROOT / name).stat().st_size for name in initial | LAZY)
 for name, limit in BUDGETS.items():
     size = (ROOT / name).stat().st_size
     if size > limit:
         errors.append(f"{name}: {size} exceeds {limit} bytes")
-if initial_total > 108_000:
-    errors.append(f"Initial page assets total {initial_total} exceeds 108000 bytes")
-if total > 132_000:
-    errors.append(f"All app assets total {total} exceeds 132000 bytes")
+if initial_total > 111_000:
+    errors.append(f"Initial page assets total {initial_total} exceeds 111000 bytes")
+if total > 140_000:
+    errors.append(f"All app assets total {total} exceeds 140000 bytes")
 css = (ROOT / "assets/app-shell.css").read_text(encoding="utf-8")
 if 'src="assets/FotoMag_FACADE_APPROVED_web.webp"' not in html or 'loading="lazy"' not in html:
     errors.append("Store photo must remain lazy")
@@ -71,8 +74,8 @@ if errors:
     for error in errors:
         print(" -", error)
     sys.exit(1)
-if 'src="assets/direct-upload.js' in html:
-    errors.append("Lazy upload JS must not be loaded on the landing page")
+if any(f'src="{name}' in html or f'href="{name}' in html for name in LAZY):
+    errors.append("Lazy upload and preview assets must not be loaded on the landing page")
 if errors:
     print("FAIL FotoMag initial-load budget:", *errors, sep="\n - ")
     sys.exit(1)
