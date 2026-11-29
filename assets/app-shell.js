@@ -34,17 +34,19 @@ const hashRoutes=Object.freeze({
 const get=id=>document.getElementById(id);
 let active='home';
 let returnFocus=null;
-let uploadScriptPromise;
+let uploadScriptPromise, uploadFailures=0;
 let uploadViewSequence=0;
 function initUploadView() {
 const sequence=++uploadViewSequence;
 if(!uploadScriptPromise && !window.FotoMagDirectUpload) {
 uploadScriptPromise=new Promise((resolve, reject)=>{
 const script=document.createElement('script');
-script.src='assets/direct-upload.js?v=2f29d67ee1204d60';
-script.async=true;
+script.src='assets/direct-upload.js?v=b79f0c6bb0435d9b';
+if(uploadFailures) script.src+='&retry='+uploadFailures;
+script.type='module';
 script.onload=()=>window.FotoMagDirectUpload ? resolve() : script.onerror();
 script.onerror=()=>{
+uploadFailures++;
 script.remove();
 uploadScriptPromise=null;
 reject(new Error('Upload unavailable'));
@@ -150,7 +152,6 @@ const config=sections[section];
 const template=get('screen-' + section);
 if(!config || !template) return;
 clearTimeout(openTimer);
-const previous=document.activeElement;
 leaveUpload();
 active=section;
 sheetKicker.textContent=config.kicker;
@@ -169,9 +170,8 @@ sheetIcon.replaceChildren();
 if(sourceIcon) sheetIcon.appendChild(sourceIcon.cloneNode(true));
 else sheetIcon.textContent=section==='location' ? '⌖' : section==='help' ? '?' : '✦';
 if(!sheet.open) {
-returnFocus=previous;
+returnFocus=document.activeElement;
 sheet.showModal();
-sheet.dataset.returnAction=previous && previous.getAttribute('data-action') || 'home';
 }
 sheetBody.scrollTop=0;
 selectedDock(section);
@@ -205,7 +205,7 @@ const retained=saved?.hasDraft || saved?.pending || saved?.sending || saved?.rec
 openView('upload', { ...options, setHash: clicked });
 if(clicked) {
 if(retained) {
-announce('Открыта текущая заявка. Данные сохранены в этой вкладке.');
+announce('Открыта ваша заявка.');
 return true;
 }
 const destination=new URL('https://fotomag-izhevsk.dynv6.net:8443/#send-files');
@@ -213,7 +213,7 @@ const kind=options.uploadKind || incoming.get('kind') || 'photos';
 destination.searchParams.set('kind', ['photos','documents','id450'].includes(kind) ? kind : 'photos');
 if(kind==='id450') destination.searchParams.set('format', selectedFormat);
 window.open(destination.href, '_blank', 'noopener,noreferrer');
-announce('Форма открывается в новой вкладке. Для отправки подключитесь к Wi-Fi AGFA.');
+announce('Откройте форму в сети AGFA.');
 }
 return true;
 }
@@ -313,7 +313,8 @@ active='home';selectedDock('home');
 if(window.location.hash && hashRoutes[window.location.hash]){
 try {history.replaceState({view:'home'},'',location.pathname+location.search);}catch(_){}
 }
-if(returnFocus?.isConnected) returnFocus.focus({preventScroll:true});
+if(returnFocus?.isConnected && (document.activeElement===document.body || sheet.contains(document.activeElement)))
+returnFocus.focus({preventScroll:true});
 });
 sheet.addEventListener('cancel', ()=>leaveUpload());
 window.addEventListener('popstate', ()=>{

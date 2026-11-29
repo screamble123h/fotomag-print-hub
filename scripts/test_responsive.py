@@ -92,3 +92,16 @@ def check_text_enlargement(page, url):
     page.locator(".fm-wifi").click()
     assert_sheet_layout(page, "#wifi-connect")
     page.locator("#sheet-close").click()
+
+
+def check_dialog_close_preserves_new_focus(page):
+    # A native close queues an event. Users may tab to another control before it fires.
+    page.locator(".fm-wifi").click()
+    expect(page.locator("#sheet")).to_be_visible()
+    active = page.evaluate("""() => new Promise(resolve => {
+      const sheet = document.getElementById('sheet');
+      sheet.addEventListener('close', () => resolve(document.activeElement.id), {once: true});
+      sheet.close();
+      document.getElementById('quick-personal').focus();
+    })""")
+    assert active == "quick-personal", f"Closing a previous dialog stole focus: {active}"
