@@ -1,4 +1,3 @@
-
 (()=>{
 'use strict';
 const sheet=document.getElementById('sheet');
@@ -9,8 +8,7 @@ const sheetIcon=document.getElementById('sheet-icon');
 const scroll=document.getElementById('screen-scroll');
 const toast=document.getElementById('toast');
 const navButtons=[...document.querySelectorAll('.dock-btn')];
-if(!sheet || !sheetBody || !sheetTitle || !sheetKicker || !sheetIcon || !scroll) return;
-
+if(!sheet||!sheetBody||!sheetTitle||!sheetKicker||!sheetIcon||!scroll)return;
 const sections=Object.freeze({
 photos: { title: 'Печать фотографий', kicker: 'Фотоуслуги', icon: 'photos', route: '#photo-print' },
 id450: { title: 'Фото на документы', kicker: 'Ваше фото на любом фоне · 450 ₽', icon: 'id450', route: '#order450' },
@@ -36,7 +34,7 @@ let active='home';
 let returnFocus=null;
 let uploadScriptPromise, uploadFailures=0;
 let uploadViewSequence=0;
-function loadUploadScript(src,type) {
+function loadUploadScript(src,type){
 return new Promise((resolve,reject)=>{
 const script=document.createElement('script');
 script.src=src;if(type) script.type=type;
@@ -44,9 +42,9 @@ script.onload=()=>resolve(script);script.onerror=()=>{script.remove();reject();}
 document.head.appendChild(script);
 });
 }
-function loadUploadStyle() {
+function loadUploadStyle(){
 const old=document.getElementById('upload-preview-style');
-if(old) return old.sheet ? Promise.resolve(old) : new Promise((resolve,reject)=>{
+if(old)return old.sheet ? Promise.resolve(old) : new Promise((resolve,reject)=>{
 old.addEventListener('load',()=>resolve(old),{once:true});old.addEventListener('error',reject,{once:true});
 });
 return new Promise((resolve,reject)=>{
@@ -56,9 +54,9 @@ link.onload=()=>resolve(link);link.onerror=()=>{link.remove();reject();};
 document.head.appendChild(link);
 });
 }
-function initUploadView() {
+function initUploadView(){
 const sequence=++uploadViewSequence;
-if(!uploadScriptPromise && !window.FotoMagDirectUpload) {
+if(!uploadScriptPromise && !window.FotoMagDirectUpload){
 const retry=uploadFailures ? '&retry='+uploadFailures : '';
 void Promise.all([
 loadUploadStyle(),
@@ -80,7 +78,7 @@ if(sequence===uploadViewSequence && active==='upload' && sheet.open)
 window.FotoMagDirectUpload?.onView();
 }).catch(()=>{
 const note=sheetBody.querySelector('#upload-availability');
-if(sequence===uploadViewSequence && note) {
+if(sequence===uploadViewSequence && note){
 note.textContent='Форма не загрузилась. Повторите попытку.';
 get('upload-recheck').textContent='Загрузить форму ещё раз';
 }
@@ -96,10 +94,10 @@ const formatOptions=Object.freeze({
 });
 const isValidFormat=value=>Object.hasOwn(formatOptions, value);
 const incoming=new URLSearchParams(location.search);
-function historyContext() {
+function historyContext(){
 const s=history.state,c={};
-if(!s?.view || s.view!==hashRoutes[location.hash]) return c;
-if(isValidFormat(s.format)) {
+if(!s?.view || s.view!==hashRoutes[location.hash])return c;
+if(isValidFormat(s.format)){
 c.format=s.format;
 if(s.view==='personal' && s.orderFormat) c.orderFormat=formatOptions[s.format];
 }
@@ -109,16 +107,16 @@ return c;
 const initialContext=historyContext();
 if(isValidFormat(initialContext.format)) selectedFormat=initialContext.format;
 else if(isValidFormat(incoming.get('format'))) selectedFormat=incoming.get('format');
-function uploadContext(options={}) {
+function uploadContext(options={}){
 const saved=window.FotoMagDirectUpload?.getState();
-if(saved?.hasDraft || saved?.pending || saved?.sending || saved?.receipt) return;
+if(saved?.hasDraft || saved?.pending || saved?.sending || saved?.receipt)return;
 const kind=options.uploadKind || incoming.get('kind');
 const select=sheetBody.querySelector('#upload-kind');
 if(select && ['photos','documents','id450'].includes(kind)) select.value=kind;
 const format=sheetBody.querySelector('#upload-format');
 if(format) format.value=selectedFormat;
 }
-function leaveUpload() {
+function leaveUpload(){
 if(active==='upload') window.FotoMagDirectUpload?.onLeave();
 }
 function makeOrderText(option){
@@ -150,28 +148,26 @@ if(email) email.href='mailto:kodakprint@yandex.ru?subject='+encodeURIComponent('
 if(note) note.textContent='Выберите способ связи и прикрепите фотографию или документ в открывшемся приложении.';
 }
 }
-
-
-function announce(message) {
-if(!toast) return;
+function announce(message){
+if(!toast)return;
 toast.textContent=message;
 toast.classList.add('show');
 clearTimeout(messageTimer);
 messageTimer=setTimeout(()=>toast.classList.remove('show'), 2200);
 }
-function selectedDock(section) {
-const key=['personal','location','home','bots'].includes(section) ? section : 'home';
-for (const node of navButtons) {
+function selectedDock(section){
+const key=['services','reviews','location','home','bots'].includes(section) ? section : 'home';
+for (const node of navButtons){
 const isSelected=node.dataset.action===key;
 node.classList.toggle('is-active', isSelected);
 if(isSelected) node.setAttribute('aria-current', 'page');
 else node.removeAttribute('aria-current');
 }
 }
-function openView(section, options={}) {
+function openView(section, options={}){
 const config=sections[section];
 const template=get('screen-' + section);
-if(!config || !template) return;
+if(!config || !template)return;
 clearTimeout(openTimer);
 leaveUpload();
 active=section;
@@ -190,13 +186,13 @@ document.querySelector(`[data-action="${config.icon}"] .dock-icon svg`) ||
 sheetIcon.replaceChildren();
 if(sourceIcon) sheetIcon.appendChild(sourceIcon.cloneNode(true));
 else sheetIcon.textContent=section==='location' ? '⌖' : section==='help' ? '?' : '✦';
-if(!sheet.open) {
+if(!sheet.open){
 returnFocus=document.activeElement;
 sheet.showModal();
 }
 sheetBody.scrollTop=0;
 selectedDock(section);
-if(options.setHash!==false && window.location.hash!==config.route) {
+if(options.setHash!==false && window.location.hash!==config.route){
 try { history.pushState({ view: section, orderFormat: options.orderFormat,
 uploadKind: options.uploadKind, format: selectedFormat }, '', config.route); }
 catch (_) { location.hash=config.route; }
@@ -204,28 +200,28 @@ catch (_) { location.hash=config.route; }
 const closeBtn=get('sheet-close');
 if(closeBtn) closeBtn.focus({ preventScroll: true });
 }
-function closeView(options={}) {
+function closeView(options={}){
 clearTimeout(openTimer);
 leaveUpload();
 if(sheet.open) sheet.close();
 active='home';
 selectedDock('home');
-if(options.resetHash && window.location.hash) {
+if(options.resetHash && window.location.hash){
 try { history.pushState({ view: 'home' }, '', location.pathname + location.search); }
 catch (_) { location.hash=''; }
 }
 }
-function showHome() {
+function showHome(){
 closeView({ resetHash: true });
 scroll.scrollTo({ top: 0, behavior: 'smooth' });
 }
-function openUploadOnLocalFotoMag(section, clicked=false, options={}) {
-if(section!=='upload' || location.hostname!=='screamble123h.github.io') return false;
+function openUploadOnLocalFotoMag(section, clicked=false, options={}){
+if(section!=='upload' || location.hostname!=='screamble123h.github.io')return false;
 const saved=window.FotoMagDirectUpload?.getState();
 const retained=saved?.hasDraft || saved?.pending || saved?.sending || saved?.receipt || window.FotoMagOrderSession?.read();
 openView('upload', { ...options, setHash: clicked });
-if(clicked) {
-if(retained) {
+if(clicked){
+if(retained){
 announce('Открыта ваша заявка.');
 return true;
 }
@@ -238,43 +234,46 @@ announce('Откройте форму в сети AGFA.');
 }
 return true;
 }
-function navigate(section, orderFormat, uploadKind) {
+function navigate(section, orderFormat, uploadKind){
 if(section==='souvenirs') { window.location.assign('souvenirs.html'); return; }
-if(openUploadOnLocalFotoMag(section, true, {orderFormat, uploadKind})) return;
-if(section==='home') return showHome();
-if(sections[section]) {
+if(openUploadOnLocalFotoMag(section, true, {orderFormat, uploadKind}))return;
+if(section==='home')return showHome();
+if(['services','reviews'].includes(section)){
+closeView({resetHash:true});get(section)?.scrollIntoView();selectedDock(section);return;
+}
+if(sections[section]){
 clearTimeout(openTimer);
 openTimer=setTimeout(()=>openView(section, { orderFormat, uploadKind }), 95);
 }
 }
 document.addEventListener('click', event=>{
-if(active==='upload' && !window.FotoMagDirectUpload && event.target.closest('#upload-recheck')) {
+if(active==='upload' && !window.FotoMagDirectUpload && event.target.closest('#upload-recheck')){
 initUploadView();
 return;
 }
 const trigger=event.target.closest('[data-action]');
-if(trigger && (!trigger.closest('#sheet-body') || trigger.hasAttribute('data-sheet-nav'))) {
+if(trigger && (!trigger.closest('#sheet-body') || trigger.hasAttribute('data-sheet-nav'))){
 event.preventDefault();
 const orderFormat=trigger.id==='id450-personal' ? formatOptions[selectedFormat] : undefined;
 navigate(trigger.dataset.action, orderFormat, trigger.dataset.uploadKind);
 return;
 }
 const wifiConnect=event.target.closest('#wifi-connect');
-if(wifiConnect && wifiConnect.closest('#sheet-body')) {
-  const hint=sheetBody.querySelector('#wifi-connect-help');
-  if(!hint) return;
-  hint.hidden=false;
-  const explain='Откройте настройки Wi-Fi этого телефона, выберите AGFA и введите пароль 00001111. С другого телефона можно отсканировать QR-код выше и подтвердить подключение.';
-  const pass='00001111';
-  if(navigator.clipboard?.writeText) {
-    navigator.clipboard.writeText(pass).then(()=>{
-      hint.textContent='Пароль скопирован. Откройте настройки Wi-Fi этого телефона, выберите AGFA и вставьте пароль. Дождитесь отметки о подключении в настройках телефона.';
-      announce('Пароль AGFA скопирован');
-    }).catch(()=>{ hint.textContent=explain; });
-  } else {
-    hint.textContent=explain;
-  }
-  return;
+if(wifiConnect && wifiConnect.closest('#sheet-body')){
+const hint=sheetBody.querySelector('#wifi-connect-help');
+if(!hint)return;
+hint.hidden=false;
+const explain='Откройте настройки Wi-Fi этого телефона, выберите AGFA и введите пароль 00001111. С другого телефона можно отсканировать QR-код выше и подтвердить подключение.';
+const pass='00001111';
+if(navigator.clipboard?.writeText){
+navigator.clipboard.writeText(pass).then(()=>{
+hint.textContent='Пароль скопирован. Откройте настройки Wi-Fi этого телефона, выберите AGFA и вставьте пароль. Дождитесь отметки о подключении в настройках телефона.';
+announce('Пароль AGFA скопирован');
+}).catch(()=>{ hint.textContent=explain; });
+} else {
+hint.textContent=explain;
+}
+return;
 }
 const format=event.target.closest('[data-format]');
 if(format && format.closest('#sheet-body') && isValidFormat(format.dataset.format)){
@@ -284,13 +283,13 @@ try {history.replaceState({...history.state, view:active, format:selectedFormat}
 return;
 }
 const copy=event.target.closest('[data-copy]');
-if(copy) {
+if(copy){
 const value=copy.dataset.copy;
 const fallback=()=>{
 copy.textContent='Скопируйте подпись вручную: ' + value;
 announce('Подпись: ' + value);
 };
-if(!navigator.clipboard?.writeText) return fallback();
+if(!navigator.clipboard?.writeText)return fallback();
 navigator.clipboard.writeText(value).then(()=>{
 copy.textContent='Скопировано ✓';
 announce('Добавьте подпись к отправляемой фотографии');
@@ -300,13 +299,13 @@ return;
 });
 const pressSelector='button.app-tile,button.tip-banner,button.dock-btn,button.utility-action,button.sheet-main-cta,button.format-option,button.wifi-quick,button.wifi-copy,a.quick-bot';
 document.addEventListener('keydown', event=>{
-if(event.key==='Enter' || event.key===' ') {
+if(event.key==='Enter' || event.key===' '){
 const btn=event.target.closest(pressSelector);
 if(btn) btn.classList.add('pressed');
 }
 });
 document.addEventListener('keyup', event=>{
-if(event.key==='Enter' || event.key===' ') {
+if(event.key==='Enter' || event.key===' '){
 event.target.closest('button.pressed')?.classList.remove('pressed');
 }
 });
@@ -315,7 +314,7 @@ const btn=event.target.closest(pressSelector);
 if(btn) btn.classList.add('pressed');
 });
 const removePress=()=>{
-for (const btn of document.querySelectorAll('.pressed')) {
+for (const btn of document.querySelectorAll('.pressed')){
 setTimeout(()=>btn.classList.remove('pressed'), 120);
 }
 };
@@ -327,8 +326,7 @@ sheet.addEventListener('click', event=>{
 if(event.target===sheet) closeView({ resetHash: true });
 });
 sheet.addEventListener('close', ()=>{
-// Ignore a stale close.
-if(sheet.open) return;
+if(sheet.open)return;
 leaveUpload();
 active='home';selectedDock('home');
 if(window.location.hash && hashRoutes[window.location.hash]){
@@ -350,7 +348,7 @@ window.addEventListener('hashchange', ()=>{
 const section=hashRoutes[location.hash];
 if(section && section!==active && !openUploadOnLocalFotoMag(section)) openView(section, { setHash: false });
 });
-if(!openUploadOnLocalFotoMag(hashRoutes[location.hash], false, initialContext)) {
+if(!openUploadOnLocalFotoMag(hashRoutes[location.hash], false, initialContext)){
 if(hashRoutes[location.hash]) openView(hashRoutes[location.hash], { ...initialContext, setHash: false });
 else selectedDock('home');
 }
