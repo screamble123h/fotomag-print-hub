@@ -24,16 +24,31 @@ def main():
             context=browser.new_context(viewport={"width":width,"height":850},permissions=["clipboard-read","clipboard-write"])
             page=context.new_page()
             page.goto(url)
-            expect(page.locator("h1")).to_have_text("Чем можем помочь?")
+            expect(page.locator("h1")).to_have_text("Наши услуги")
             assert page.locator("#bot-primary-cta").count()==1
             assert page.locator("#quick-personal").count()==1
             assert page.locator("#quick-souvenirs").count()==1
             assert page.locator("#bot-primary-cta").evaluate("(el)=>el.compareDocumentPosition(document.querySelector('#quick-souvenirs')) & Node.DOCUMENT_POSITION_FOLLOWING")!=0
             assert page.locator("#quick-personal").evaluate("(el)=>el.compareDocumentPosition(document.querySelector('#quick-souvenirs')) & Node.DOCUMENT_POSITION_FOLLOWING")!=0
             expect(page.locator("a.fm-call")).to_have_attribute("href","tel:+79124665090")
-            assert page.locator("header .fm-wifi").is_visible()
-            expect(page.locator(".social-contact__button--mail")).to_contain_text("Почта")
-            page.locator("header .fm-wifi").click()
+            assert page.locator(".fm-head-actions .fm-wifi").is_visible()
+            expect(page.locator("#contact-mail")).to_contain_text("E-mail")
+            expect(page.locator("#contact-sms")).to_have_attribute("href", "sms:+79124665090")
+            expect(page.locator(".fm-panel--direct .fm-link")).to_have_count(5)
+            expect(page.locator(".fm-panel--bot .quick-bot")).to_have_count(3)
+            expect(page.locator(".fm-panel--direct")).to_have_css("background-color", "rgb(255, 255, 255)")
+            expect(page.locator(".fm-panel--bot")).to_have_css("background-color", "rgb(24, 24, 24)")
+            expect(page.locator(".fm-hero-art")).to_be_visible()
+            assert "home-approved.webp" in page.locator(".fm-hero-art").evaluate("el=>getComputedStyle(el).backgroundImage")
+            assert page.locator("#screen-scroll").evaluate("el=>el.clientWidth") <= 540
+            expect(page.locator(".dock-btn")).to_have_count(5)
+            page.locator('.dock-btn[data-action="services"]').click()
+            expect(page.locator('.dock-btn[data-action="services"]')).to_have_attribute("aria-current","page")
+            page.locator("#quick-reviews").click()
+            expect(page.locator('.dock-btn[data-action="reviews"]')).to_have_attribute("aria-current","page")
+            expect(page.locator("#reviews")).to_be_visible()
+            page.locator('.dock-btn[data-action="home"]').click()
+            page.locator(".fm-head-actions .fm-wifi").click()
             expect(page.locator("#sheet-title")).to_have_text("Бесплатный Wi‑Fi")
             expect(page.locator(".wifi-creds")).to_contain_text("AGFA")
             expect(page.locator(".wifi-qr")).to_have_attribute("src","assets/wifi-agfa.svg")

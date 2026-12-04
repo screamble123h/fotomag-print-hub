@@ -1,6 +1,6 @@
 /* Public static storefront only. Never cache order data, file uploads or API responses. */
 'use strict';
-const SHELL_REVISION = 'fb05c7cf927d8641';
+const SHELL_REVISION = 'e166ebc1533017c1';
 const SCOPE = new URL(self.registration.scope);
 const CACHE_PREFIX = 'fotomag-public:' + SCOPE.pathname + ':';
 const CACHE_NAME = CACHE_PREFIX + SHELL_REVISION;
@@ -11,7 +11,7 @@ const CODE = new Set([
 ].map(file => 'assets/' + file));
 const MEDIA = [
   'assets/fotomag_logo_official.svg', 'assets/manrope-cyrillic.woff2',
-  'assets/manrope-latin.woff2', 'assets/wifi-agfa.svg', 'site.webmanifest'
+  'assets/manrope-latin.woff2', 'assets/wifi-agfa.svg', 'assets/home-approved.webp', 'assets/fm.svg', 'site.webmanifest'
 ];
 const absolute = path => new URL(path, SCOPE).href;
 

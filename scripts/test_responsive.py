@@ -49,7 +49,10 @@ def check_home_layout(page):
     assert_no_horizontal_overflow(page)
     for selector in (".fm-call", ".fm-wifi", "#quick-bot-vk", "#quick-bot-max", "#quick-bot-tg",
                      "#quick-personal", "#quick-id-photo", "#direct-upload-primary",
-                     '.dock-btn[data-action="home"]', '.dock-btn[data-action="personal"]'):
+                     '#contact-max', '#contact-tg', '#contact-vk', '#contact-mail', '#contact-sms',
+                     '#quick-documents', '#quick-online-order', '#quick-reviews', '#quick-contacts', '#personal-details',
+                     '.dock-btn[data-action="home"]', '.dock-btn[data-action="services"]',
+                     '.dock-btn[data-action="bots"]', '.dock-btn[data-action="reviews"]', '.dock-btn[data-action="location"]'):
         assert_reachable(page, selector)
 
 

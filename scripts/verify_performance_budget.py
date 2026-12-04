@@ -54,6 +54,10 @@ for name, limit in BUDGETS.items():
     size = (ROOT / name).stat().st_size
     if size > limit:
         errors.append(f"{name}: {size} exceeds {limit} bytes")
+art=ROOT/'assets/home-approved.webp'
+icons=ROOT/'assets/fm.svg'
+if not art.is_file() or not icons.is_file() or art.stat().st_size+icons.stat().st_size>35_000:
+    errors.append('Approved homepage image atlas exceeds 35kB or is missing')
 if initial_total > 111_000:
     errors.append(f"Initial page assets total {initial_total} exceeds 111000 bytes")
 if total > 140_000:

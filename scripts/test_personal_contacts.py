@@ -102,7 +102,7 @@ def check_service_entries(page):
 
 
 def check_general_entries(page, url):
-    for leave, entry in (("close", "#quick-personal"), ("back", ".dock-btn[data-action=personal]")):
+    for leave, entry in (("close", "#quick-personal"), ("back", "#personal-details")):
         page.locator("#quick-id-photo").click()
         select_format(page, "4x6")
         if leave == "close":

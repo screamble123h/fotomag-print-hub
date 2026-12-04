@@ -45,6 +45,11 @@ required_links={
  'quick-bot-vk':'https://vk.com/write-20848548',
  'quick-bot-max':'https://max.ru/id180904019369_bot',
  'quick-bot-tg':'https://t.me/fotomag_orders_bot',
+ 'contact-vk':'https://vk.com/write103477713',
+ 'contact-max':'https://max.ru/u/f9LHodD0cOJ4xQH5eXwmG7FE-sm42CyZd4DzqF_2BbIDG9GFNtKI4fbc5LU',
+ 'contact-tg':'https://t.me/Gug18aa',
+ 'contact-mail':'mailto:kodakprint@yandex.ru?subject=FotoMag%20%E2%80%94%20%D0%BB%D0%B8%D1%87%D0%BD%D0%BE%D0%B5%20%D1%81%D0%BE%D0%BE%D0%B1%D1%89%D0%B5%D0%BD%D0%B8%D0%B5',
+ 'contact-sms':'sms:+79124665090',
 }
 client_scripts = ['assets/app-shell.js']
 if (ROOT/'sw.js').is_file():
@@ -83,6 +88,8 @@ class Auditor(HTMLParser):
             if href.startswith('#') or href in ('privacy.html', 'privacy.html#consent', 'souvenirs.html#gift-request', 'mugs.html?resume=1'):pass
             elif href.startswith('tel:'):
                 if href!='tel:+79124665090':errors.append('Unexpected telephone destination')
+            elif href.startswith('sms:'):
+                if href!='sms:+79124665090':errors.append('Unexpected SMS destination')
             elif href.startswith('mailto:'):
                 if not href.startswith('mailto:kodakprint@yandex.ru'):errors.append('Unexpected email destination')
                 if '\n' in href or '\r' in href:errors.append('Unsafe email link')
@@ -95,7 +102,10 @@ a=Auditor();a.feed(html)
 if a.main!=1 or a.h1!=1:errors.append('Main/heading hierarchy mismatch')
 if html.count('data-action="photos"')<1 or html.count('data-action="id450"')<1:errors.append('First-screen services missing')
 if len([x for x in a.buttons if 'app-tile' in x.get('class','').split()])!=6:errors.append('Expected exactly 6 smartphone tiles')
-if len([x for x in a.buttons if 'dock-btn' in x.get('class','').split()])!=4:errors.append('Expected exactly 4 dock navigation buttons')
+dock_actions=[x.get('data-action') for x in a.buttons if 'dock-btn' in x.get('class','').split()]
+if dock_actions!=['home','services','bots','reviews','location']:errors.append('Unexpected 5-item dock navigation')
+for ident in ('quick-personal','bot-primary-cta','quick-documents','quick-online-order','quick-reviews','quick-contacts','personal-details'):
+    if len([x for x in a.buttons if x.get('id')==ident])!=1:errors.append('Missing or duplicated approved action: '+ident)
 for name in ('photos','id450','documents','upload','studio','shop','personal','bots','location','prices','help'):
     if 'screen-'+name not in a.templates:errors.append('Service screen missing: '+name)
 for key,url in required_links.items():
@@ -126,6 +136,9 @@ idx_bot=html.find('id="bot-primary-cta"')
 idx_grid=html.find('class="app-grid"')
 if idx_bot < 0 or idx_grid < 0 or idx_bot>idx_grid:errors.append('Primary bot ordering action must be before app tiles')
 if html.count('class="quick-bot"')!=3:errors.append('Direct bot choices under primary action missing')
+if not (0 <= html.find('id="quick-personal"') < idx_bot < idx_grid):errors.append('Direct and bot panels must precede services')
+if html.count('class="fm-link"')!=5:errors.append('Expected five personal channels')
+if not (ROOT/'assets/home-approved.webp').is_file():errors.append('Approved hero and service illustrations missing')
 if len(re.findall(r'data-format="(?:35x45|3x4|4x6)"',html))!=3:errors.append('Three photo formats selector missing')
 if 'id="id-format-summary"' not in html or 'id="copy-order450"' not in html:errors.append('Dynamic format summary and copy control missing')
 if 'id="id450-personal"' not in html:errors.append('Personal order action missing in photo service')
