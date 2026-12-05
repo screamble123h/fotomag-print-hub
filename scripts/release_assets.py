@@ -40,6 +40,20 @@ def update(root, write=False, *, include_worker=True):
 
     for name in PAGES:
         rewrite(name)
+    nested = root / 'assets/smart-order'
+    for page in ('index.html','receive.html'):
+        path = nested / page
+        if not path.is_file():
+            continue
+        name = path.relative_to(root).as_posix()
+        def nested_reference(m):
+            rel=m[2].decode('ascii')
+            dep=(nested / rel).resolve()
+            if not dep.is_relative_to((root/'assets').resolve()) or not dep.is_file():
+                raise ValueError('Invalid Smart Order dependency')
+            token=fingerprint(rewrite(dep.relative_to(root.resolve()).as_posix())).encode()
+            return m[1]+m[2]+b'?v='+token+b'"'
+        desired[name]=re.sub(rb'((?:src|href)=")([.a-zA-Z0-9_/-]+\.(?:js|css))(?:\?v=[A-Za-z0-9_-]+)?"',nested_reference,path.read_bytes())
     if include_worker and (root / "sw.js").is_file():
         # Include every static input the offline shell could serve. Hash exact
         # bytes after stamping; change of a nested asset also invalidates the SW.

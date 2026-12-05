@@ -65,7 +65,7 @@ window.FotoMagUploadPreview ? Promise.resolve() : loadUploadScript('assets/uploa
 window.FotoMagPreviewReady=true;
 window.FotoMagDirectUpload?.refreshPreviews?.();
 }).catch(()=>{window.FotoMagPreviewReady=false;window.FotoMagUploadPreview?.release?.();});
-uploadScriptPromise=loadUploadScript('assets/direct-upload.js?v=72fb648a0638d466'+retry,'module').then(()=>{
+uploadScriptPromise=loadUploadScript('assets/direct-upload.js?v=ef18d115b96a993b'+retry,'module').then(()=>{
 if(!window.FotoMagDirectUpload) throw new Error('Upload unavailable');
 }).catch(error=>{
 uploadFailures++;

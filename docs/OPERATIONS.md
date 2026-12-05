@@ -208,3 +208,7 @@ python 'D:\FotoMag_Site_Orders\scripts\monitor_site.py' --log-dir 'D:\FotoMag_Si
 **Остановка:** отключить именно Automation **«FotoMag — контроль сайта и приёмщика»** с ID `Automation_2fd0d486c9688191a59cd1b206cf88b4` в управлении задачами ChatGPT. Не отключать receiver или существующий `FotoMag-Monitor`. Перед созданием Automation проверены 25 задач; отдельный дубль мониторинга сайта не найден, новая задача Windows Scheduler не создавалась. Другие существующие задачи не изменялись.
 
 Регулярный мониторинг не является исполнителем доработок сайта. В старом `D:\FotoMag_Orchestrator` исполняемый диспетчер для проекта не подтверждён; контроль Codex CLI и журнал мониторинга не заменяют проверенную цепочку постоянной очереди заданий. Не писать в неизвестную очередь и не менять guards ради имитации автономной работы.
+
+
+## Static-only Pages publication (Smart Order)
+The customer website uses the dedicated pages/fotomag-static branch. The protected main branch remains the reviewed source and CI entry point. Never publish the root of a development branch. After required CI passes and main is merged, publish only the exact inventory checked by scripts/build_public_bundle.py to the static branch, using a normal fast-forward commit whose tree contains only those approved static files. Verify the Pages deployment and actual resource hashes; then use the guarded LAN release. Keep previous static commits for rollback via a new forward commit; no force push. Private preview, control-order records, logs and test fixtures must stay outside published trees.
