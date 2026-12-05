@@ -188,8 +188,8 @@ def check_reload_context(page, url):
     check_general(page)
 
     for tile, kind, selector in (
-        ("#quick-print-photo", "photos", ".upload-service-cta"),
-        ("#quick-documents", "documents", ".upload-service-cta"),
+        ("#quick-print-photo", "photos", "button.upload-service-cta"),
+        ("#quick-documents", "documents", "button.upload-service-cta"),
         ("#quick-id-photo", "id450", "#id450-upload"),
     ):
         if page.goto(url) is None:
@@ -259,8 +259,8 @@ def check_upload_ui(page, url):
     expect(page.locator("#upload-file-list li")).to_have_count(0)
     close_sheet(page)
     for tile, kind, selector in (
-        ("#quick-print-photo", "photos", ".upload-service-cta"),
-        ("#quick-documents", "documents", ".upload-service-cta"),
+        ("#quick-print-photo", "photos", "button.upload-service-cta"),
+        ("#quick-documents", "documents", "button.upload-service-cta"),
         ("#quick-id-photo", "id450", "#id450-upload"),
     ):
         page.locator(tile).click()
@@ -432,7 +432,7 @@ def check_public_handoff(browser):
             page.locator("#quick-documents" if kind == "documents" else "#quick-id-photo").click()
             if key:
                 select_format(page, key)
-            page.locator(".upload-service-cta" if kind == "documents" else "#id450-upload").click()
+            page.locator("button.upload-service-cta" if kind == "documents" else "#id450-upload").click()
         wait_for_upload(page)
         # The click and completed onView already precede this synchronous capture.
         assert page.evaluate("() => window.__opened.length") == 1
