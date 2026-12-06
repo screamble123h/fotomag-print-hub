@@ -181,6 +181,36 @@ async function test(name,fn){await fn();passed.push(name);console.log('PASS '+na
     }
   });
 
+  await test('F5 individual copies: reversed file reselection requires confirmation, then saves exactly one count per file',async()=>{
+    for(const chunkSize of [4,2]){
+      const current=await fixture(),counts=[1,3,5,7];
+      const names=['restore-a.jpg','restore-b.jpg','restore-c.jpg','restore-d.jpg'];
+      const photos=row(current.M,'photos',{copies:5,individual:true},4);
+      photos.files=names.map(name=>analyzed(neutral(name)));photos.fileCopies=[...counts];
+      current.api.set({cart:[photos,row(current.M,'mugs',{sku:'classic'},0,2),row(current.M,'id',{},1,3)]});
+      current.api.remember();
+      const reloaded=await fixture({store:current.store});
+      assert.equal(reloaded.api.state().cart[0].files.length,0);
+      assert.deepEqual(plain(reloaded.api.state().cart[0].fileCopies),counts);
+      await reloaded.click({action:'edit',id:'1'});
+      const reversed=[...names].reverse();
+      for(let i=0;i<reversed.length;i+=chunkSize)
+        await reloaded.api.addFiles(reversed.slice(i,i+chunkSize).map(name=>neutral(name)));
+      await reloaded.click({action:'params'});
+      assert.equal(reloaded.api.saveRow(),false,'Restored counts were accepted without confirming the new file mapping');
+      assert.equal(reloaded.api.state().cart[0].files.length,0,'Unconfirmed files overwrote the saved cart');
+      await reloaded.click({action:'confirmCopies'});
+      assert.equal(reloaded.api.saveRow(),true,'Confirmed mapping did not save: '+JSON.stringify({copies:reloaded.api.state().copies,message:reloaded.api.state().message}));
+      const restored=reloaded.api.state().cart[0];
+      assert.equal(restored.files.length,4);assert.deepEqual(plain(restored.fileCopies),counts);
+      assert.deepEqual(plain(restored.files.map(f=>f.file.name)),reversed);
+      assert.equal(reloaded.M.totals(reloaded.api.state().cart).known,1660);
+      const text=reloaded.M.orderText(reloaded.api.state().cart);
+      reversed.forEach((name,i)=>assert.ok(text.includes(name+' — '+counts[i]+' экз.')));
+      assert.deepEqual(JSON.parse(reloaded.store.getItem(KEY)).rows[0].fileCopies,counts);
+    }
+  });
+
   await test('FM-A03 replace a file at 100 MiB without counting the old editable row or history memory',async()=>{
     const f=await fixture(),originals=Array.from({length:4},(_,i)=>analyzed(neutral('original-'+i+'.jpg',25*MiB)));
     const saved=row(f.M,'photos',{individual:true},4);saved.files=originals;saved.fileCopies=[1,3,5,7];

@@ -58,7 +58,7 @@ function loadContext(id){
  if(saved.rowId!==null&&!cart.some(r=>r.id===saved.rowId))return false;
  if(!saved.snapshot){
   const r=cart.find(r=>r.id===saved.rowId);if(!r)return false;
-  saved.snapshot={service:r.service,cfg:{...r.cfg},files:[...r.files],copies:r.cfg.individual?[...r.fileCopies]:r.files.map(()=>r.cfg.copies),edit:r.id,expected:r.files.length?0:r.fileCount,hadNotes:r.hadNotes,query:'',series:'',catalogShown:12,restoredCopies:r.files.length?[]:[...r.fileCopies],copiesNeedReview:!r.files.length&&r.cfg.individual&&r.fileCount>0,previewIndex:0,rawInputs:{},inputErrors:{}};
+  saved.snapshot={service:r.service,cfg:{...r.cfg},files:[...r.files],copies:r.files.length&&r.cfg.individual?[...r.fileCopies]:r.files.map(()=>r.cfg.copies),edit:r.id,expected:r.files.length?0:r.fileCount,hadNotes:r.hadNotes,query:'',series:'',catalogShown:12,restoredCopies:r.files.length?[]:[...r.fileCopies],copiesNeedReview:!r.files.length&&r.cfg.individual&&r.fileCount>0,previewIndex:0,rawInputs:{},inputErrors:{}};
  }
  const s=saved.snapshot;
  ({service,edit,expected,hadNotes,query,series,catalogShown,copiesNeedReview,previewIndex}=s);
