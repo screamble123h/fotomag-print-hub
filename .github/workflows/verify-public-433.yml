@@ -1,0 +1,51 @@
+name: Verify published FotoMag 4.3.3
+on:
+  push:
+    branches:
+      - work/verify-public-433-20261206
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Verify exact published 4.3.3 inventory
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout exact approved release
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: fa1bbf8be9a89ff560eca1a866b5d58974852406
+          persist-credentials: false
+      - name: Confirm source and build expected inventory
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "fa1bbf8be9a89ff560eca1a866b5d58974852406"
+          test -z "$(git status --porcelain)"
+          git rev-parse HEAD > "$RUNNER_TEMP/fotomag433-source.txt"
+          date -u +%Y-%m-%dT%H:%M:%SZ >> "$RUNNER_TEMP/fotomag433-source.txt"
+          python3 scripts/build_public_bundle.py --output "$RUNNER_TEMP/fotomag433-bundle"
+      - name: Verify live public bytes with unchanged release verifier
+        shell: bash
+        run: |
+          set -euo pipefail
+          set +e
+          python3 scripts/static_verify.py --manifest "$RUNNER_TEMP/fotomag433-bundle/manifest.json" --commit fa1bbf8be9a89ff560eca1a866b5d58974852406 > "$RUNNER_TEMP/fotomag433-public-verification.json"
+          verification_exit=$?
+          set -e
+          cat "$RUNNER_TEMP/fotomag433-public-verification.json"
+          exit "$verification_exit"
+      - name: Retain bounded release verification evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: fotomag433-public-verification
+          path: |
+            ${{ runner.temp }}/fotomag433-bundle/manifest.json
+            ${{ runner.temp }}/fotomag433-source.txt
+            ${{ runner.temp }}/fotomag433-public-verification.json
+          retention-days: 30
+          if-no-files-found: error
+          include-hidden-files: false
