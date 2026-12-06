@@ -91,6 +91,27 @@ class GraphTests(unittest.TestCase):
         self.assertEqual(json.loads(output.getvalue())["status"], "verified")
         self.assertNotIn(str(manifest), output.getvalue())
 
+    def test_only_exact_reviewed_43_manifest_selects_legacy_smart_roots(self):
+        files = {name: dict(info) for name, info in self.snapshot.expectation["public"].items()
+                 if name not in verify.SMART_POST_43 and not name.startswith("assets/smart-order/service-")}
+        files.update({name: dict(info) for name, info in verify.SMART_43_PAGES.items()})
+        for page in verify.SMART_REQUIRED:
+            roots = verify.smart_roots(page, files, commit=verify.SMART_43_COMMIT)
+            self.assertIn(page, roots)
+            self.assertFalse(verify.SMART_POST_43.intersection(roots))
+            self.assertFalse(any(name.startswith("assets/smart-order/service-") for name in roots))
+        for commit in (None, "b" * 40):
+            with self.subTest(commit=commit), self.assertRaisesRegex(verify.StaticConfigError, "missing_from_inventory"):
+                verify.smart_roots(verify.SMART_INDEX, files, commit=commit)
+        for page in verify.SMART_43_PAGES:
+            damaged = {name: dict(info) for name, info in files.items()}
+            damaged[page]["sha256"] = "0" * 64
+            with self.subTest(page=page), self.assertRaisesRegex(verify.StaticConfigError, "legacy_smart_manifest_mismatch"):
+                verify.smart_roots(verify.SMART_INDEX, damaged, commit=verify.SMART_43_COMMIT)
+        del files["assets/smart-order/ui.js"]
+        with self.assertRaisesRegex(verify.StaticConfigError, "missing_from_inventory"):
+            verify.smart_roots(verify.SMART_INDEX, files, commit=verify.SMART_43_COMMIT)
+
 
 class DependencySafetyTests(unittest.TestCase):
     def graph(self, html, extra=None, **options):
@@ -159,7 +180,8 @@ class HTTPSGuardTests(unittest.TestCase):
     def connection(self, status=200, headers=None, chunks=None):
         response = Mock()
         response.status = status
-        response.getheader.side_effect = lambda name, default=None: (headers or {}).get(name, default)
+        supplied = {"Content-Type": "text/html", **(headers or {})}
+        response.getheader.side_effect = lambda name, default=None: supplied.get(name, default)
         response.read1.side_effect = list(chunks or [b"ok", b""])
         connection = Mock()
         connection.getresponse.return_value = response
@@ -185,13 +207,56 @@ class HTTPSGuardTests(unittest.TestCase):
                  (200, {"Content-Length": "not-a-size"}, None, "body_limit"),
                  (200, {}, [b"over-limit", b""], "body_limit"))
         for status, headers, chunks, reason in cases:
-            connection = self.connection(status, headers, chunks)
+            connection = self.connection(status, {"Content-Type": "text/javascript", **headers}, chunks)
             with self.subTest(reason=reason), patch.object(verify.http.client, "HTTPSConnection", return_value=connection):
                 with self.assertRaisesRegex(verify.StaticError, reason):
                     verify.fetch_https(verify.PUBLIC_BASE + "assets/file.js", 2)
             connection.request.assert_called_once()
             self.assertEqual(connection.request.call_args.args[0], "GET")
             connection.close.assert_called_once()
+
+    def test_matching_hash_bytes_with_wrong_mime_fail_public_and_lan_verification(self):
+        # Exercise the actual transport inside verify_graph: correct inventory
+        # bytes must not compensate for an unusable browser resource type.
+        for name in ("index.html", "assets/app.js", "assets/app.css", "assets/catalog.json"):
+            body = b"neutral matching bytes"
+            files = inventory({name: body})
+            for base in (verify.PUBLIC_BASE, verify.LAN_BASE):
+                for content_type in (None, "", "image/png", "application/octet-stream"):
+                    connection = self.connection(headers={"Content-Type": content_type, "X-Content-Type-Options": "nosniff"},
+                                                 chunks=[body, b""])
+                    def fetch(url, limit, timeout):
+                        if base == verify.PUBLIC_BASE:
+                            return verify.fetch_https(url, limit, timeout)
+                        return lan_release.get_https("/" + name, limit, timeout)[0]
+                    error_type = verify.StaticError if base == verify.PUBLIC_BASE else lan_release.ReleaseError
+                    with self.subTest(name=name, base=base, mime=content_type), \
+                            patch.object(verify.http.client, "HTTPSConnection", return_value=connection):
+                        with self.assertRaisesRegex(error_type, "[Cc]ontent[_-][Tt]ype"):
+                            verify.verify_graph(base, files, [name], fetch=fetch)
+                    connection.getresponse.return_value.read1.assert_not_called()
+                    connection.close.assert_called_once()
+
+    def test_real_readers_accept_only_reviewed_mime_equivalents(self):
+        cases = (("index.html", "TEXT/HTML; charset=utf-8"), ("assets/a.js", "application/javascript"),
+                 ("assets/a.css", "text/css; charset=utf-8"), ("assets/a.json", "application/json"),
+                 ("site.webmanifest", "application/json"), ("assets/a.woff2", "application/font-woff2"),
+                 ("assets/a.woff", "application/font-woff"), ("assets/a.woff2", "application/octet-stream"),
+                 ("assets/a.ttf", "font/ttf"), ("assets/a.otf", "font/otf"),
+                 ("assets/a.png", "image/png"), ("assets/a.jpg", "image/jpeg"),
+                 ("assets/a.webp", "image/webp"), ("assets/a.avif", "image/avif"),
+                 ("assets/a.svg", "image/svg+xml"), ("assets/a.ico", "image/x-icon"),
+                 ("assets/a.gif", "image/gif"), ("assets/a.txt", "text/plain"))
+        for name, content_type in cases:
+            for base in (verify.PUBLIC_BASE, verify.LAN_BASE):
+                connection = self.connection(headers={"Content-Type": content_type})
+                with self.subTest(name=name, base=base, mime=content_type), \
+                        patch.object(verify.http.client, "HTTPSConnection", return_value=connection):
+                    body = (verify.fetch_https(base + name, 2) if base == verify.PUBLIC_BASE
+                            else lan_release.get_https("/" + name, 2)[0])
+                    self.assertEqual(body, b"ok")
+        self.assertFalse(verify.mime_matches("image/png", "text/plain"))
+        self.assertFalse(verify.mime_matches("font/woff2", "text/plain"))
 
     def test_actual_fetcher_verifies_tls(self):
         connection = self.connection()

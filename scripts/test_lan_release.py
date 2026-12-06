@@ -142,6 +142,16 @@ class ScopedReleaseTests(unittest.TestCase):
         self.caddy.assert_has_calls([call(NEW, "validate", "candidate.Caddyfile"),
                                      call(NEW, "validate", "rollback.Caddyfile")])
 
+    def test_failed_source_preflight_does_not_consume_release_receipt(self):
+        with patch.object(release, "source_files", side_effect=release.ReleaseError("Source HEAD differs")):
+            with self.assertRaisesRegex(release.ReleaseError, "Source HEAD differs"):
+                self.prepare()
+        self.assertFalse(self.control.exists())
+        self.assertFalse(self.destination.exists())
+        self.assertEqual(self.live.read_bytes(), self.original)
+        self.caddy.assert_not_called()
+        self.assertEqual(self.prepare()["commit"], NEW)
+
     def test_old_file_guard_watches_active_root_not_stale_mount(self):
         manifest = self.prepare()
         (self.mount / "index.html").write_bytes(b"unrelated stale edit")

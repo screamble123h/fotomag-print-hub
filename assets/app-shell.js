@@ -30,7 +30,7 @@ const retry=uploadErrors ? '&retry='+uploadErrors : '';void Promise.all([
 loadUploadStyle(),
 window.FotoMagUploadPreview ? Promise.resolve() : loadUploadScript('assets/upload-preview.js?v=4b03c70a9616be2f'+retry)
 ]).then(()=>{
-window.FotoMagPreviewReady=true;window.FotoMagDirectUpload?.refreshPreviews?.();}).catch(()=>{window.FotoMagPreviewReady=false;window.FotoMagUploadPreview?.release?.();});uploadScriptPromise=loadUploadScript('assets/direct-upload.js?v=ef18d115b96a993b'+retry,'module').then(()=>{
+window.FotoMagPreviewReady=true;window.FotoMagDirectUpload?.refreshPreviews?.();}).catch(()=>{window.FotoMagPreviewReady=false;window.FotoMagUploadPreview?.release?.();});uploadScriptPromise=loadUploadScript('assets/direct-upload.js?v=56fc3bc4d4a2630e'+retry,'module').then(()=>{
 if(!window.FotoMagDirectUpload) throw new Error('Upload unavailable');}).catch(error=>{
 uploadErrors++;uploadScriptPromise=null;throw error;});}
 Promise.resolve(uploadScriptPromise).then(()=>{

@@ -182,19 +182,14 @@ def _read_url(url, limit, allowed, expected_type, timeout, budget, guard):
     deadline = guard.until
     opener = build_opener(RestrictedRedirect(allowed, deadline),
                          http_deadline.DeadlineHTTPSHandler(guard, context=ssl.create_default_context()))
-    request = Request(url, method="GET", headers={"User-Agent": "FotoMagSiteMonitor/4.3.2", "Accept": expected_type,
+    request = Request(url, method="GET", headers={"User-Agent": "FotoMagSiteMonitor/4.3.3", "Accept": expected_type,
                                                  "Accept-Encoding": "identity", "Cache-Control": "no-cache"})
     with opener.open(request, timeout=timeout) as response:
         if not approved_url(response.url, allowed):
             raise CheckFailure("final_url_not_allowlisted")
         if response.status != 200:
             raise CheckFailure("http_status_" + str(response.status))
-        content_type = response.headers.get_content_type()
-        alternatives = {"text/javascript": {"application/javascript"},
-                        "application/manifest+json": {"application/json"},
-                        "font/woff2": {"application/font-woff2", "application/octet-stream"},
-                        "font/woff": {"application/font-woff", "application/octet-stream"}}
-        if content_type != expected_type and content_type not in alternatives.get(expected_type, set()):
+        if not static.mime_matches(expected_type, response.headers.get("Content-Type")):
             raise CheckFailure("unexpected_content_type")
         if response.headers.get("Content-Encoding", "identity").lower() != "identity":
             raise CheckFailure("unexpected_content_encoding")
@@ -348,17 +343,22 @@ def check_page(suffix, expected_ids, script, base=PUBLIC_BASE, files=None):
 
 
 def expected_release(manifest=None):
-    from lan_release import lan_index, ReleaseError
     try:
         if manifest is not None:
             return static.load_manifest(manifest)
-        return static.source_expectations(ROOT, lan_index)
-    except (static.StaticError, OSError, ValueError, ReleaseError) as error:
+        # A private manifest-backed monitor needs only the two read-only helpers;
+        # deployment code is required solely for the existing checkout fallback.
+        from lan_release import lan_index, ReleaseError
+        try:
+            return static.source_expectations(ROOT, lan_index)
+        except ReleaseError as error:
+            raise ConfigError("local_expectation_unavailable") from error
+    except (static.StaticError, OSError, ValueError) as error:
         reason = str(error) if isinstance(error, static.StaticError) else "local_expectation_unavailable"
         raise ConfigError(reason) from error
 
 
-def check_smart_page(page, files=None, base=PUBLIC_BASE):
+def check_smart_page(page, files=None, base=PUBLIC_BASE, *, commit=None):
     if files is None:
         files = expected_release()["public" if base == PUBLIC_BASE else "lan"]
 
@@ -374,7 +374,7 @@ def check_smart_page(page, files=None, base=PUBLIC_BASE):
             REQUEST_TIMEOUT.reset(token)
 
     try:
-        result = static.verify_graph(base, files, static.smart_roots(page, files), fetch=fetch,
+        result = static.verify_graph(base, files, static.smart_roots(page, files, commit=commit), fetch=fetch,
                                      budget=static.Budget(max_requests=64, max_bytes=2 * 1024 * 1024, seconds=30))
     except static.StaticConfigError as error:
         raise ConfigError(str(error)) from error
@@ -560,7 +560,7 @@ def main(argv=None):
                                             check_page(s, i, j, files=expectations["public"]), PUBLIC_BASE + suffix))
                 for name, page in SMART_PAGES:
                     checks.append(run_check("public_" + name, "public_site", lambda p=page:
-                                            check_smart_page(p, expectations["public"]), PUBLIC_BASE + page))
+                                            check_smart_page(p, expectations["public"], commit=expectations["commit"]), PUBLIC_BASE + page))
                 if args.lan:
                     base = LAN_HEALTH[:-len("api/health")]
                     _, suffix, ids, script = PAGES[0]
@@ -568,14 +568,14 @@ def main(argv=None):
                                             lambda: check_page(suffix, ids, script, base, expectations["lan"]), base))
                     for name, page in SMART_PAGES:
                         checks.append(run_check("lan_" + name, "LAN_from_workstation_not_external_proof", lambda p=page:
-                                                check_smart_page(p, expectations["lan"], base), base + page))
+                                                check_smart_page(p, expectations["lan"], base, commit=expectations["commit"]), base + page))
                     checks.append(run_check("lan_receiver_health", "LAN_from_workstation_not_external_proof", check_lan, LAN_HEALTH))
             finally:
                 RUN_BUDGET.reset(token)
             if args.receiver_status:
                 checks.append(run_check("receiver_last_run", "local_status_file", lambda: check_receiver(args.receiver_status, args.receiver_max_age_minutes)))
             code = 2 if any(c["status"] == "error" for c in checks) else 1 if any(c["status"] != "healthy" for c in checks) else 0
-            result = {"schema": 2, "config_key": key, "monitor": "FotoMag-site-and-receiver", "checked_at": now.isoformat(timespec="seconds"),
+            result = {"schema": 2, "config_key": key, "monitor": "FotoMag-site-and-receiver", "expected_commit": expectations["commit"], "checked_at": now.isoformat(timespec="seconds"),
                       "timezone": TZ_NAME, "timezone_source": clock_source, "hour_key": hour_key, "forced": args.force,
                       "overall": {0: "healthy", 1: "unhealthy", 2: "error"}[code], "exit_code": code, "checks": checks}
             encoded = compact_json(result)

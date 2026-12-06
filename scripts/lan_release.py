@@ -32,7 +32,7 @@ from uuid import uuid4
 
 from consent_revision import check_consent
 from release_assets import update as stale_assets
-from static_verify import Budget, StaticError, SMART_REQUIRED, smart_roots, static_name, verify_graph
+from static_verify import Budget, StaticError, SMART_REQUIRED, smart_roots, static_name, verify_graph, mime_type, mime_matches
 from http_deadline import DeadlineExceeded, within_deadline
 
 SOURCE = Path(r"D:\FotoMag_Site_Orders")
@@ -310,13 +310,14 @@ def set_phase(control: Path, phase: str, **values) -> None:
 def prepare(commit: str, control: Path, release: Path) -> dict:
     if control.exists() or release.exists():
         raise ReleaseError("This commit already has a release or control record; inspect it instead of preparing again.")
-    control.mkdir()
-    set_phase(control, "preparing", commit=commit)
+    # Read-only preflight must not consume this commit's one-shot receipt.
     names = source_files(commit)
     original = LIVE_CONFIG.read_bytes()
     previous_root = static_root(original)
     previous_path = static_path(previous_root)
     candidate = candidate_config(original, names, commit)
+    control.mkdir()
+    set_phase(control, "preparing", commit=commit)
     backup = control / "backup"
     backup.mkdir()
     (backup / "Caddyfile").write_bytes(original)
@@ -509,6 +510,9 @@ def _get_https(path: str, remaining: int, timeout: float, guard) -> tuple[bytes,
         response = connection.getresponse()
         if response.status != 200:
             raise ReleaseError(f"HTTPS GET {path}: HTTP {response.status}; redirects are not followed.")
+        expected_type = "application/json" if parts.path == "/api/health" else mime_type(parts.path[1:] or "index.html")
+        if not mime_matches(expected_type, response.getheader("Content-Type")):
+            raise ReleaseError(f"HTTPS GET {path}: unexpected Content-Type.")
         if response.getheader("Content-Encoding", "identity").lower() != "identity":
             raise ReleaseError("Unexpected response compression prevents exact byte verification.")
         declared = response.getheader("Content-Length")
@@ -557,7 +561,7 @@ def verify(commit: str, control: Path, release: Path) -> dict:
         if any(name not in manifest["files"] for name in critical):
             raise ReleaseError("A required critical static resource is absent from the release manifest.")
         for page in SMART_REQUIRED:
-            smart_roots(page, manifest["files"])
+            smart_roots(page, manifest["files"], commit=manifest["commit"])
 
         def fetch(url, limit, timeout):
             content, _ = get_https(url[len(ORIGIN):], limit, timeout)

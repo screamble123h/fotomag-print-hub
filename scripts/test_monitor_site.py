@@ -1,5 +1,6 @@
 """Offline tests of deployed-page HTTP and monitor bookkeeping."""
 import contextlib
+import builtins
 import datetime as dt
 import io
 import json
@@ -121,6 +122,20 @@ class HourlyLogTests(unittest.TestCase):
 
     def latest(self):
         return json.loads((self.directory / "latest.json").read_text(encoding="utf-8"))
+
+    def test_explicit_manifest_runs_without_importing_deployment_tools(self):
+        payload = {"schema": 1, "source_commit": self.snapshot.expectation["commit"],
+                   "public": self.snapshot.expectation["public"], "lan": self.snapshot.expectation["lan"]}
+        manifest = self.directory / "reviewed-manifest.json"
+        manifest.write_text(json.dumps(payload))
+        original_import = builtins.__import__
+        def guarded_import(name, *args, **kwargs):
+            if name == "lan_release":
+                raise AssertionError("Manifest-backed monitoring must not import deployment tools")
+            return original_import(name, *args, **kwargs)
+        with patch.object(builtins, "__import__", side_effect=guarded_import):
+            self.assertEqual(monitor.main([*self.args, "--release-manifest", str(manifest)]), 0)
+        self.assertEqual(self.latest()["expected_commit"], payload["source_commit"])
 
     def test_full_after_public_only_same_hour_runs_requested_checks(self):
         self.assertEqual(monitor.main(self.args), 0)
@@ -257,6 +272,33 @@ class SmartPageMonitorTests(unittest.TestCase):
                 self.assertFalse(monitor.approved_url(url, {url}))
         self.assertTrue(monitor.approved_url(monitor.LAN_HEALTH, {monitor.LAN_HEALTH}))
 
+    def test_reviewed_production_manifest_still_checks_both_old_smart_pages(self):
+        # Old profile metadata intentionally has no entry/helper/category art.
+        # A first-page 404 must be unhealthy, not an incompatible-manifest error
+        # or a skipped check. All other fixture pages remain healthy.
+        payload = {"schema": 1, "source_commit": static.SMART_43_COMMIT}
+        for flavor in ("public", "lan"):
+            payload[flavor] = {name: dict(info) for name, info in self.snapshot.expectation[flavor].items()
+                               if name not in static.SMART_POST_43 and not name.startswith("assets/smart-order/service-")}
+            payload[flavor].update({name: dict(info) for name, info in static.SMART_43_PAGES.items()})
+        with tempfile.TemporaryDirectory() as directory:
+            manifest = Path(directory).resolve() / "production-manifest.json"
+            manifest.write_text(json.dumps(payload))
+            self.snapshot.missing = set(static.SMART_43_PAGES)
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output), patch.object(monitor, "ROOT", self.snapshot.root), \
+                    patch.object(monitor, "check_receiver", return_value={"age_seconds": 0}):
+                result = monitor.main(["--log-dir", str(manifest.parent), "--release-manifest", str(manifest),
+                                       "--lan", monitor.LAN_HEALTH, "--receiver-status", monitor.RECEIVER_STATUS])
+            record = json.loads(output.getvalue())
+            self.assertEqual(result, 1)
+            self.assertEqual(record["expected_commit"], static.SMART_43_COMMIT)
+            failures = [row for row in record["checks"] if row["status"] != "healthy"]
+            self.assertEqual({row["name"] for row in failures}, {"public_smart_order", "public_smart_confirmation",
+                                                                 "lan_smart_order", "lan_smart_confirmation"})
+            self.assertTrue(all(row["reason"] == "http_error_404" for row in failures))
+            self.assertEqual(len(record["checks"]), 10)
+
 
 class MonitorHTTPGuards(unittest.TestCase):
     def response(self, url, *, body=b"ok", length=None, final=None):
@@ -279,6 +321,25 @@ class MonitorHTTPGuards(unittest.TestCase):
             with self.subTest(length=length), patch.object(monitor, "build_opener", return_value=opener):
                 with self.assertRaisesRegex(monitor.CheckFailure, "body_limit"):
                     monitor.read_url(url, 2, {url}, "text/html")
+
+    def test_reader_uses_same_strict_mime_policy_as_release_verifiers(self):
+        cases = (("assets/app.js", "application/javascript", True), ("assets/app.js", "image/png", False),
+                 ("assets/app.css", "text/plain", False), ("assets/data.json", "text/html", False),
+                 ("assets/a.woff2", "application/octet-stream", True), ("assets/a.png", "text/plain", False),
+                 ("index.html", None, False))
+        for name, content_type, accepted in cases:
+            url = monitor.PUBLIC_BASE + name
+            opener, response = self.response(url)
+            del response.headers["Content-Type"]
+            if content_type is not None:
+                response.headers["Content-Type"] = content_type
+            with self.subTest(name=name, mime=content_type), patch.object(monitor, "build_opener", return_value=opener):
+                if accepted:
+                    self.assertEqual(monitor.read_url(url, 2, {url}, static.mime_type(name)), (b"ok", 200))
+                else:
+                    with self.assertRaisesRegex(monitor.CheckFailure, "unexpected_content_type"):
+                        monitor.read_url(url, 2, {url}, static.mime_type(name))
+                    response.read1.assert_not_called()
 
     def test_redirect_and_final_url_cannot_escape_exact_static_allowlist(self):
         url = monitor.PUBLIC_BASE + "index.html"

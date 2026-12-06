@@ -52,6 +52,15 @@ SMART_IDS = {
     SMART_INDEX: {"pro-main", "pro-footer"},
     SMART_RECEIVE: {"receive-message", "receive-summary", "receive-fields", "receive-accept", "receive-reset", "receive-existing"},
 }
+# The still-published 4.3 release predates entry.js, the shared mug helper and
+# category artwork. Only its exact reviewed manifest may select that schema;
+# absent files in a newer manifest must never silently select a weaker check.
+SMART_43_COMMIT = "831a0cc16ae3611349d44f9b54ffed87d3bc38d3"
+SMART_43_PAGES = {
+    SMART_INDEX: {"size": 1400, "sha256": "d1b8f0f0c8369520b6b46dcd21ab286f3ca690ac885a9dfdbc21d8438481deb1"},
+    SMART_RECEIVE: {"size": 2454, "sha256": "a3da0f71f43a50f95a6c04e142b43a0ac4aade3d9bf65c2d8d41e11aa107c590"},
+}
+SMART_POST_43 = {"assets/smart-order/entry.js", "assets/mug-product.js"}
 
 
 class StaticError(Exception):
@@ -317,7 +326,31 @@ def mime_type(name):
     return {".html": "text/html", ".css": "text/css", ".js": "text/javascript", ".json": "application/json",
             ".webmanifest": "application/manifest+json", ".svg": "image/svg+xml", ".webp": "image/webp",
             ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".woff2": "font/woff2",
-            ".woff": "font/woff"}.get(PurePosixPath(name).suffix, "application/octet-stream")
+            ".woff": "font/woff", ".ttf": "font/ttf", ".otf": "font/otf", ".txt": "text/plain",
+            ".gif": "image/gif", ".avif": "image/avif", ".ico": "image/vnd.microsoft.icon"}.get(
+                PurePosixPath(name).suffix.lower(), "application/octet-stream")
+
+
+def mime_matches(expected, header):
+    """The same explicit MIME policy for the monitor and both release readers.
+
+    Binary fallback is allowed for fonts, never for executable JS/CSS/HTML.
+    The only extensionless static inventory entry is the empty .nojekyll marker.
+    """
+    if not isinstance(header, str):
+        return False
+    actual = header.split(";", 1)[0].strip().lower()
+    alternatives = {
+        "text/javascript": {"application/javascript"},
+        "application/manifest+json": {"application/json"},
+        "font/woff2": {"application/font-woff2", "application/octet-stream"},
+        "font/woff": {"application/font-woff", "application/octet-stream"},
+        "font/ttf": {"application/x-font-ttf", "application/octet-stream"},
+        "font/otf": {"application/x-font-opentype", "application/octet-stream"},
+        "image/vnd.microsoft.icon": {"image/x-icon"},
+        "application/octet-stream": {"text/plain"},
+    }
+    return actual == expected or actual in alternatives.get(expected, set())
 
 
 def fetch_https(url, limit, timeout=10):
@@ -341,10 +374,12 @@ def _fetch_https(url, limit, timeout, guard):
     connection = guard.connection(parsed.hostname, parsed.port, timeout=min(15, timeout), context=ssl.create_default_context())
     try:
         connection.request("GET", parsed.path + ("?" + parsed.query if parsed.query else ""),
-                           headers={"Accept-Encoding": "identity", "Cache-Control": "no-cache", "User-Agent": "FotoMagStaticVerify/4.3.2"})
+                           headers={"Accept-Encoding": "identity", "Cache-Control": "no-cache", "User-Agent": "FotoMagStaticVerify/4.3.3"})
         response = connection.getresponse()
         if response.status != 200:
             raise StaticError("http_status_" + str(response.status))
+        if not mime_matches(mime_type(relative), response.getheader("Content-Type")):
+            raise StaticError("unexpected_content_type:" + relative)
         if response.getheader("Content-Encoding", "identity").lower() != "identity":
             raise StaticError("unexpected_content_encoding")
         length = response.getheader("Content-Length")
@@ -371,11 +406,16 @@ def _fetch_https(url, limit, timeout, guard):
         connection.close()
 
 
-def smart_roots(page, files):
+def smart_roots(page, files, *, commit=None):
     if page not in SMART_REQUIRED:
         raise StaticConfigError("unknown_smart_page")
-    roots = [page, *SMART_REQUIRED[page]]
-    if page == SMART_INDEX:
+    legacy = commit == SMART_43_COMMIT
+    if legacy and any(files.get(name, {}).get("sha256") != info["sha256"]
+                      or files.get(name, {}).get("size", files.get(name, {}).get("bytes")) != info["size"]
+                      for name, info in SMART_43_PAGES.items()):
+        raise StaticConfigError("legacy_smart_manifest_mismatch")
+    roots = [page, *(name for name in SMART_REQUIRED[page] if not legacy or name not in SMART_POST_43)]
+    if page == SMART_INDEX and not legacy:
         # Service illustrations are constructed from an allowlisted category;
         # only these eight category files, not all catalog photos, are checked.
         roots.extend("assets/smart-order/service-" + kind + ".webp"
@@ -437,7 +477,7 @@ def verify_public(expectation, *, fetch=None):
     if not (ROOT_FILES - {".nojekyll"}).issubset(files):
         raise StaticConfigError("required_public_pages_missing_from_inventory")
     for page in SMART_REQUIRED:
-        smart_roots(page, files)
+        smart_roots(page, files, commit=expectation["commit"])
     result = verify_graph(PUBLIC_BASE, files, sorted(files), fetch=fetch, check_root_alias=True)
     return {"status": "verified", "commit": expectation["commit"], **result}
 

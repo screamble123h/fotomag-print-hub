@@ -1,4 +1,4 @@
-/* Smart Order: shared client model. No production API or stored image data. */
+/* Client-only Smart Order model. */
 (() => {
 'use strict';
 const kinds=['photos','id','documents','mugs','gifts','restore','scan','other'];
@@ -25,7 +25,7 @@ function item(sku){return catalog.find(x=>skuKey(x)===sku)}
 function normalizePages(v){
  if(typeof v!=='string'||v.length>80)return null;
  const s=v.trim().replace(/\s*([,–-])\s*/g,'$1').replace(/–/g,'-');
- if(!s)return '';
+ if(!s||/^все$/i.test(s))return '';
  if(!/^[1-9]\d{0,3}(?:-[1-9]\d{0,3})?(?:,[1-9]\d{0,3}(?:-[1-9]\d{0,3})?)*$/.test(s))return null;
  return s.split(',').every(p=>{const [a,b]=p.split('-');return !b||Number(a)<=Number(b)})?s:null;
 }
@@ -55,7 +55,7 @@ function quote(row){
   known=prices.id450*c.copies;const f=idFormats[c.idFormat];detail=f[0]+' · '+f[1]+' шт. в комплекте · '+c.copies+' компл.';
  }else if(row.service==='documents'){
   units=c.copies*n;unknown=true;known=c.docFormat==='A4'?prices.lamA4*c.lam:0;
-  detail=[c.docFormat,c.color,c.sides,c.scale,c.pages?'Страницы '+c.pages:'Все страницы',c.copies+' экз. каждого файла',c.lam?'Ламинация '+c.lam+' лист.':''].filter(Boolean).join(' · ');
+  detail=[c.docFormat,c.color,c.sides,c.scale,c.pages?'Страницы '+c.pages:'Все страницы',c.copies+' экз. каждого файла',c.lam?'Ламинация '+c.lam+' лист. '+c.docFormat+(c.docFormat==='A3'?' — цену уточним':''):''].filter(Boolean).join(' · ');
  }else if(row.service==='mugs'){
   const m=item(c.sku);if(!m)throw Error('Сначала выберите модель кружки.');unknown=m.price===null;known=unknown?0:m.price*c.copies;
   detail=[m.name,m.series,productColor(m),m.sku?'Арт. '+m.sku:'Без артикула',c.copies+' шт.'].filter(Boolean).join(' · ');
@@ -68,6 +68,8 @@ const totals=cart=>cart.reduce((t,row)=>{const q=quote(row);return {known:t.know
 function draft(cart,allowIncomplete=false){
  return {version:2,rows:cart.map(r=>{
   const c=config(r.cfg,true);
+  // 4.3 validates this unused field even for non-mug services.
+  if(r.service!=='mugs'&&!c.sku)c.sku='10335';
   if(!(allowIncomplete&&r.service==='mugs'&&c.sku===''))quote({...r,cfg:c});
   return {id:r.id,service:r.service,cfg:c,fileCount:r.fileCount,fileCopies:c.individual?r.fileCopies:[],hadNotes:!!r.cfg.notes||!!r.hadNotes};
  })};
@@ -102,7 +104,7 @@ async function analyze(file){
   const header=new Uint8Array(await file.slice(0,8).arrayBuffer());
   if(ext==='pdf')r.bad=String.fromCharCode(...header.slice(0,5))!=='%PDF-';
   else r.bad=header[0]!==80||header[1]!==75;
-  r.manual=true; // signature check is not full content verification
+  r.manual=true; // Signature is not content validation.
  }
  return r;
 }

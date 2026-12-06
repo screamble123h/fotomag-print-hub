@@ -1,7 +1,7 @@
 name: FotoMag public site security
 on:
   push:
-    branches: [main, work/fotomag-smart-order-431-20261206, work/fotomag-smart-order-432-20261206]
+    branches: [main, work/fotomag-smart-order-431-20261206, work/fotomag-smart-order-432-20261206, work/fotomag-audit-fixes-433-20261206]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -63,6 +63,11 @@ jobs:
           git fetch --depth=1 origin 831a0cc16ae3611349d44f9b54ffed87d3bc38d3
           "$RUNNER_TEMP/fotomag-browser/bin/python" scripts/test_smart_order_432_upgrade.py --old-ref 831a0cc16ae3611349d44f9b54ffed87d3bc38d3 --output "$RUNNER_TEMP/smart432-upgrade"
           "$RUNNER_TEMP/fotomag-browser/bin/python" scripts/test_smart_order_432_sw.py --old-ref 831a0cc16ae3611349d44f9b54ffed87d3bc38d3 --output "$RUNNER_TEMP/smart432-sw"
+      - name: Verify the 4.3.3 audit regressions in the real UI
+        run: |
+          node scripts/test_smart_order_433.cjs
+          "$RUNNER_TEMP/fotomag-browser/bin/python" scripts/test_smart_order_433.py --output "$RUNNER_TEMP/smart433-report"
+          "$RUNNER_TEMP/fotomag-browser/bin/python" scripts/test_audit_fixes_433.py --output "$RUNNER_TEMP/audit433-report"
       - name: Capture neutral before and after interface evidence
         run: |
           git fetch --depth=1 origin 831a0cc16ae3611349d44f9b54ffed87d3bc38d3
@@ -73,13 +78,15 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: smart-order-432-evidence
+          name: smart-order-433-evidence
           path: |
             ${{ runner.temp }}/smart431-report
             ${{ runner.temp }}/smart431-demo
             ${{ runner.temp }}/smart432-report
             ${{ runner.temp }}/smart432-sw
             ${{ runner.temp }}/smart432-upgrade
+            ${{ runner.temp }}/smart433-report
+            ${{ runner.temp }}/audit433-report
           retention-days: 7
           if-no-files-found: warn
           include-hidden-files: false

@@ -1,7 +1,8 @@
-/* Smart Order 4.3.2 — customer interface; no production API calls. */
+/* Smart Order 4.3.3 — customer interface; no production API calls. */
 (() => {
 'use strict';
-const M=window.FMPro,main=document.querySelector('#pro-main'),foot=document.querySelector('#pro-footer');
+const $=s=>document.querySelector(s);
+const M=window.FMPro,main=$('#pro-main'),foot=$('#pro-footer');
 if(!FMTransfer.sourceAllowed()){main.textContent='Откройте Smart Order по официальному адресу FotoMag.';return;}
 const esc=x=>String(x??'').replace(/[&<>"']/g,v=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[v]));
 const money=n=>n.toLocaleString('ru-RU')+' ₽';
@@ -11,6 +12,8 @@ let cart=[],service='photos',cfg=M.def(),files=[],copies=[],edit=null,expected=0
 let catalogShown=12,pendingEntry=null,busyFocus=null;
 let previewIndex=0,rawInputs={},inputErrors={},contextId=null,contextSeq=0;
 const contexts=new Map(),views=new Map(),pageKey=crypto.randomUUID();
+const mugDraftKey=M.key+'.mug';
+const recoveryNotice='Настройки восстановлены. Файлы и пожелания укажите заново.';
 let historyReady=false,viewIndex=0,viewSeq=0,unloadGuard=false;
 const catalogViews=new Map(),live=document.createElement('p');
 live.className='sr-only';live.setAttribute('role','status');live.setAttribute('aria-live','polite');main.before(live);
@@ -19,7 +22,7 @@ const heading=(title,desc='')=>'<div class="topline">'+b('back','‹ Назад'
 const opt=(v,l,current)=>'<option value="'+esc(v)+'" '+(current===v?'selected':'')+'>'+esc(l)+'</option>';
 const select=(key,label,options)=>'<label>'+esc(label)+'<select data-config="'+key+'">'+options.map(v=>Array.isArray(v)?opt(v[0],v[1],cfg[key]):opt(v,v,cfg[key])).join('')+'</select></label>';
 const inputValue=(key,value)=>Object.hasOwn(rawInputs,key)?rawInputs[key]:value;
-const errorAttrs=key=>' aria-invalid="'+!!inputErrors[key]+'" aria-describedby="pro-error-'+key+'"';
+const errorAttrs=key=>' aria-invalid="'+!!inputErrors[key]+'" aria-describedby="pro-error-'+key+(key==='pages'?' pro-pages-help':'')+'"';
 const fieldError=key=>'<span class="field-error" id="pro-error-'+key+'" '+(inputErrors[key]?'':'hidden')+'>'+esc(inputErrors[key]||'')+'</span>';
 const num=(key,label,min=1,max=999)=>'<label>'+esc(label)+'<input type="number" min="'+min+'" max="'+max+'" step="1" data-config="'+key+'" value="'+esc(inputValue(key,cfg[key]))+'"'+errorAttrs(key)+'>'+fieldError(key)+'</label>';
 const choice=(key,values)=>'<div class="choicegrid">'+values.map(v=>{let [k,t,s]=Array.isArray(v)?v:[v,v,''];return '<button type="button" class="chip '+(cfg[key]===k?'selected':'')+'" data-set="'+key+'" data-value="'+esc(k)+'" aria-pressed="'+(cfg[key]===k)+'">'+esc(t)+(s?'<small>'+esc(s)+'</small>':'')+'</button>'}).join('')+'</div>';
@@ -29,8 +32,7 @@ function go(n){
  render({heading:true});window.scrollTo(0,0);
 }
 function warn(t){message=t;render()}
-// History stores only opaque navigation coordinates. Files, names, notes and edit
-// snapshots remain in this document's memory, never in history.state or the URL.
+// History stores navigation only; files and notes stay in memory.
 function saveContext(){
  if(!active)return;
  if(contextId===null)contextId=++contextSeq;
@@ -64,7 +66,7 @@ function loadContext(id){
 }
 function closeZoom(){
  if(historyReady&&views.get(viewIndex)?.modal){history.back();return}
- document.querySelector('#pro-mug-zoom')?.close();
+ $('#pro-mug-zoom')?.close();
 }
 function initHistory(){
  saveContext();historyReady=true;
@@ -75,11 +77,11 @@ function initHistory(){
   if(ev.state?.fmSmart432!==pageKey||!views.has(ev.state.view)){
    if(ev.state?.fmSmart432&&Number.isInteger(ev.state.step)&&ev.state.step>=0&&ev.state.step<=5){
     step=ev.state.step;if([1,2].includes(step)&&!active)step=cart.length?3:0;
-    message='После перезагрузки доступны сохранённые параметры. При необходимости выберите файлы и введите пожелания повторно.';render({heading:true});
+    message=recoveryNotice;render({heading:true});
    }
    return;
   }
-  saveView();saveContext();document.querySelector('#pro-mug-zoom')?.close();
+  saveView();saveContext();$('#pro-mug-zoom')?.close();
   viewIndex=ev.state.view;const view=views.get(viewIndex);step=view.step;message='';
   if(view.context!==null&&!loadContext(view.context)&&[1,2].includes(step)){
    step=cart.length?3:0;message='Эта позиция была удалена или её изменения отменены. Сохранённая корзина доступна.';
@@ -133,7 +135,7 @@ function focusSnapshot(){
  return {selector,range,action:el.dataset.action,index:el.dataset.index};
 }
 function restoreFocus(saved,toHeading=false){
- let target=!toHeading&&saved?document.querySelector(saved.selector):null;
+ let target=!toHeading&&saved?$(saved.selector):null;
  if(target?.disabled)target=null;
  if(!target&&!toHeading&&saved?.action==='removeFile')target=main.querySelector('[data-action="removeFile"][data-index="'+Math.max(0,Number(saved.index)-1)+'"]')||main.querySelector('#pro-files');
  if(!target&&!toHeading&&saved?.action==='delete')target=main.querySelector('[data-action="delete"]')||main.querySelector('[data-action="new"]');
@@ -163,18 +165,30 @@ function consumeEntry(){
  if(cart.length||active||draftBroken||busy){pendingEntry=entry;render();return true}
  try{applyEntry(entry)}catch(e){warn(e.message)}return true;
 }
-function allowDiscard(){return !active||window.confirm('Несохранённые изменения текущей позиции будут отменены. Позиции, уже добавленные в корзину, сохранятся. Продолжить?')}
+function allowDiscard(){return !active||window.confirm('Отменить несохранённые изменения? Корзина сохранится.')}
 function row(){return {id:edit??seq+1,service,cfg:{...cfg},files:[...files],fileCount:files.length||expected,fileCopies:cfg.individual?[...copies]:[],hadNotes:hadNotes&&!cfg.notes}}
 function remember(){
  if(draftBroken)return;
- try{const saved=M.draft(cart);if(active){const r=row();r.fileCount=expected||files.length;if(r.cfg.individual)r.fileCopies=Array.from({length:r.fileCount},(_,i)=>copies[i]??restoredCopies[i]??r.cfg.copies);saved.active=M.draft([r],true).rows[0];saved.edit=edit;}sessionStorage.setItem(M.key,JSON.stringify(saved))}catch(_){message='Черновик не сохранился. Не закрывайте страницу.'}
+ try{
+  const saved=M.draft(cart);let pending=null;
+  if(active){
+   const r=row();r.fileCount=expected||files.length;
+   if(r.cfg.individual)r.fileCopies=Array.from({length:r.fileCount},(_,i)=>copies[i]??restoredCopies[i]??r.cfg.copies);
+   const current={active:M.draft([r],true).rows[0],edit};
+   if(service==='mugs'&&!cfg.sku){pending=current;saved.mugPending=true}else Object.assign(saved,current);
+  }
+  const raw=JSON.stringify(saved);
+  // 4.3 removes the marker when saving: never revive its discarded mug choice.
+  if(pending)sessionStorage.setItem(mugDraftKey,JSON.stringify({...pending,base:raw}));
+  sessionStorage.setItem(M.key,raw);if(!pending)sessionStorage.removeItem(mugDraftKey);
+ }catch(_){message='Черновик не сохранился. Не закрывайте страницу.'}
 }
 function clearCurrent(keepHistory=false){
  if(contextId!==null&&!keepHistory){const c=contexts.get(contextId);if(c?.rowId!==null&&c?.rowId!==undefined)c.snapshot=null;else contexts.delete(contextId)}
  for(const f of files)if(!cart.some(r=>r.files.includes(f)))M.release(f);
  files=[];copies=[];expected=0;edit=null;hadNotes=false;cfg=M.def();query='';series='';catalogShown=12;active=false;restoredCopies=[];copiesNeedReview=false;previewIndex=0;rawInputs={};inputErrors={};contextId=null;
 }
-function totalBytes(){return [...new Set([...files,...cart.flatMap(r=>r.files),...[...contexts.values()].flatMap(c=>c.snapshot?.files||[])])].reduce((n,f)=>n+f.size,0)}
+function totalBytes(current=files,rowId=edit){return [...new Set([...current,...cart.filter(r=>r.id!==rowId).flatMap(r=>r.files)])].reduce((n,f)=>n+f.size,0)}
 function hero(key,title,amount,sub){
  return '<div class="hero"><div><small>'+esc(title)+'</small><strong>'+esc(amount)+'</strong><span>'+esc(sub)+'</span></div><div class="art '+key+'" aria-hidden="true"></div></div>';
 }
@@ -210,7 +224,7 @@ function catalogScreen(){
 }
 function zoomMug(fromHistory=false){
  const m=M.item(cfg.sku);if(!m?.image)return;
- if(document.querySelector('#pro-mug-zoom'))return;
+ if($('#pro-mug-zoom'))return;
  if(historyReady&&!fromHistory){saveView();saveContext();pushView(step,true)}
  const opener=document.activeElement,dialog=document.createElement('dialog');dialog.id='pro-mug-zoom';dialog.className='product-zoom';dialog.setAttribute('aria-labelledby','pro-zoom-title');
  dialog.innerHTML=b('closeZoom','Закрыть','secondary','autofocus')+'<h2 id="pro-zoom-title">'+esc(m.name)+'</h2><p>'+esc(M.productColor(m))+' · '+esc(m.sku?'Арт. '+m.sku:'Без артикула')+'</p><img src="../../'+esc(m.image)+'" alt="'+esc(m.name)+'"><strong>'+esc(m.price===null?'Цену уточним':money(m.price))+'</strong>';
@@ -224,7 +238,7 @@ function quoteMarkup(){
  catch(_){return '<p class="notice" id="pro-selection-help">'+(service==='mugs'&&!cfg.sku?'Выберите модель кружки, чтобы добавить её в корзину.':'Проверьте параметры заказа.')+'</p>'}
 }
 function refreshQuote(){
- // A change caused by blur must not replace the input or the pending click/Tab target.
+ // Keep inputs and pending Tab/click targets stable.
  remember();const slot=main.querySelector('#pro-quote-slot');if(slot)slot.innerHTML=quoteMarkup();live.textContent=message;
 }
 function params(){
@@ -234,7 +248,7 @@ function params(){
  }else if(service==='id'){
   h+=hero('id','Стоимость комплекта','450 ₽','Из вашего снимка, без новой съёмки')+'<h2>Комплект</h2>'+choice('idFormat',Object.entries(M.idFormats).map(([k,v])=>[k,v[0],v[1]+' шт.']))+num('copies','Комплектов')+'<p class="notice">Прямой взгляд, ровные плечи, мягкий свет, без фильтров. Для паспорта РФ — без изменения внешности. Новая съёмка в FotoMag отдельно: 750 / 850 ₽.</p>';
  }else if(service==='documents'){
-  h+=select('docFormat','Бумага',M.enums.docFormat)+select('color','Цветность',M.enums.color)+select('sides','Стороны',M.enums.sides)+select('scale','Масштаб',M.enums.scale)+'<label>Страницы<input data-config="pages" value="'+esc(inputValue('pages',cfg.pages))+'" maxlength="80" placeholder="Все или 1,3–5"'+errorAttrs('pages')+'>'+fieldError('pages')+'</label>'+num('copies','Экземпляров каждого документа')+num('lam','Ламинация (листов A4)',0);
+  h+=select('docFormat','Бумага',M.enums.docFormat)+select('color','Цветность',M.enums.color)+select('sides','Стороны',M.enums.sides)+select('scale','Масштаб',M.enums.scale)+'<label>Страницы<input data-config="pages" value="'+esc(inputValue('pages',cfg.pages))+'" maxlength="80" placeholder="Например, 1,3–5"'+errorAttrs('pages')+'>'+fieldError('pages')+'<small id="pro-pages-help">Пусто — все страницы.</small></label>'+num('copies','Экземпляров каждого документа')+num('lam','Ламинация '+cfg.docFormat+' (листов)',0)+'<small>'+(cfg.docFormat==='A4'?money(M.prices.lamA4)+' за лист':'A3 — цену уточним')+'</small>';
  }else if(service==='mugs'){h+=catalogScreen()+num('copies','Количество кружек')+(files.some(f=>f.url)?'<div class="panel"><b>Фото для нанесения</b><div class="mugmock"><img src="'+esc(files.find(f=>f.url).url)+'" alt="Демонстрация фотографии"></div><small>Схема области нанесения, не производственный макет.</small></div>':'')}
  else if(service==='gifts'){h+=select('gift','Изделие',[['','Выберите изделие'],...M.gifts()])+num('copies','Количество')}
  else h+=num('copies','Количество');
@@ -277,7 +291,7 @@ function send(){
  (channel==='direct'?'<div class="panel"><h2>Через форму FotoMag</h2><p>Прямая загрузка работает в сети AGFA. Передаются только параметры. Вложения выберите заново и проверьте итоговое количество.</p>'+b('transfer','Открыть форму в AGFA','primary',!opened?'':'disabled')+(opened?'<p class="notice">Форма уже открывалась. Проверьте предыдущую вкладку и квитанцию.</p>'+b('reopen','Предыдущая заявка проверена — разрешить переход','secondary'):'')+'</div>'+text:'<div class="panel"><h2>'+ (channel==='human'?'Передать сотруднику':'Бот FotoMag')+'</h2><p>Скопируйте полное задание, откройте канал и прикрепите файлы вручную.</p>'+text+'<h3>2. Откройте канал и отправьте задание</h3>'+channelLinks(channel)+'<p class="fine">Открытие канала и копирование текста не подтверждают приём заявки. Дождитесь ответа сотрудника или бота.</p></div>');
 }
 function drawPreview(){
- const c=document.querySelector('#crop-preview'),f=files[previewIndex];
+ const c=$('#crop-preview'),f=files[previewIndex];
  if(!c||!f)return;const q=M.quality(f,service,cfg),mm=q.mm;if(!mm)return;
  const scale=Math.min(300/mm[0],300/mm[1]);c.width=Math.round(mm[0]*scale);c.height=Math.round(mm[1]*scale);
  const ctx=c.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,c.width,c.height);
@@ -304,7 +318,7 @@ async function addFiles(list){
  const rejected=[];let added=0;
  try{
  for(const f of list){
-  if(targetFiles.length>=10||totalBytes()+f.size>100*1024*1024){rejected.push(f.name+': превышен лимит');continue}
+  if(targetFiles.length>=10||totalBytes(targetFiles,contexts.get(target)?.rowId??null)+f.size>100*1024*1024){rejected.push(f.name+': превышен лимит');continue}
   try{
    const a=await M.analyze(f),saved=contexts.get(target)?.snapshot;
    if(!saved){M.release(a);break}
@@ -312,7 +326,7 @@ async function addFiles(list){
    if(contextId===target){files=[...targetFiles];copies=[...targetCopies]}added++;
   }catch(e){rejected.push(f.name+': '+e.message)}
  }
- // Preserve the restored expected count until the user explicitly accepts a change.
+ // Keep expected count until explicit acceptance.
  }finally{busy=false;const count=targetFiles.length+cart.filter(r=>r.id!==contexts.get(target)?.rowId).reduce((n,r)=>n+r.files.length,0);message='Добавлено файлов: '+added+'. В исходной позиции: '+targetFiles.length+'. Всего выбрано в заказе: '+count+'.'+(rejected.length?' '+rejected.join('; '):'');render({focus:contextId===target?busyFocus:null,heading:contextId!==target});busyFocus=null}
 }
 function saveRow(openCart=true){
@@ -322,6 +336,7 @@ function saveRow(openCart=true){
   if(['photos','id','documents'].includes(service)&&!files.length)throw Error('Сначала добавьте исходные файлы.');
   if(expected&&files.length!==expected)throw Error('Восстановите прежнее число файлов или подтвердите новое число на экране файлов.');
   if(files.some(f=>f.bad))throw Error('Повреждённый файл необходимо заменить.');
+  if(totalBytes()>100*1024*1024)throw Error('В заказе до 100 МиБ. Удалите лишние файлы.');
   if(service==='photos'&&cfg.individual&&copiesNeedReview)throw Error('Подтвердите соответствие восстановленного количества каждому снимку.');
   if(service==='gifts'&&!cfg.gift)throw Error('Выберите изделие.');
   if(service==='mugs'&&!M.item(cfg.sku))throw Error('Сначала выберите модель кружки.');
@@ -339,7 +354,8 @@ function editRow(id){
  const r=cart.find(x=>x.id===id);if(!r)return;
  if(edit===id){go(files.length||!expected?2:1);return}
  if(!allowDiscard())return;
- clearCurrent();active=true;edit=r.id;contextId=[...contexts].find(([,c])=>c.rowId===r.id)?.[0]??null;service=r.service;cfg={...r.cfg};files=[...r.files];expected=r.files.length?0:r.fileCount;restoredCopies=!r.files.length&&r.cfg.individual?[...r.fileCopies]:[];copiesNeedReview=!!expected&&r.cfg.individual;copies=files.length&&r.cfg.individual?[...r.fileCopies]:files.map(()=>cfg.copies);hadNotes=r.hadNotes;go(files.length||!expected?2:1);
+ clearCurrent();contextId=[...contexts].find(([,c])=>c.rowId===r.id)?.[0]??++contextSeq;
+ contexts.set(contextId,{rowId:r.id,snapshot:null});loadContext(contextId);go(files.length||!expected?2:1);
  if(service==='mugs'&&catalogViews.has(r.id)){({query,series,catalogShown}=catalogViews.get(r.id));render()}
 }
 function removeRow(id){
@@ -393,7 +409,7 @@ document.addEventListener('click',async ev=>{
  case 'clearMugFilters':query='';series='';catalogShown=12;render({focus:{selector:'#mug-search',range:[0,0,'none']}});break;
  case 'zoomMug':zoomMug();break;
  case 'closeZoom':closeZoom();break;
- case 'previewFile':{const i=Number(t.dataset.index);if(files[i]?.url){previewIndex=i;render();live.textContent=document.querySelector('#preview-file-label')?.textContent||''}break}
+ case 'previewFile':{const i=Number(t.dataset.index);if(files[i]?.url){previewIndex=i;render();live.textContent=$('#preview-file-label')?.textContent||''}break}
  case 'edit':editRow(id);break;
  case 'delete':removeRow(id);break;
  case 'removeFile':{const i=Number(t.dataset.index),f=files[i];if(f&&!cart.some(r=>r.files.includes(f)))M.release(f);files.splice(i,1);copies.splice(i,1);if(copiesNeedReview)restoredCopies.splice(i,1);for(const map of [rawInputs,inputErrors]){const old={...map};Object.keys(map).filter(k=>k.startsWith('file-')).forEach(k=>delete map[k]);for(let j=0;j<files.length;j++){const from='file-'+(j>=i?j+1:j);if(Object.hasOwn(old,from))map['file-'+j]=old[from]}}if(previewIndex>=i)previewIndex=Math.max(0,previewIndex-1);message='Файл удалён. В позиции осталось: '+files.length+'.';render();break}
@@ -401,7 +417,7 @@ document.addEventListener('click',async ev=>{
  case 'confirmCopies':if(files.length&&(!expected||files.length===expected)&&validateInputs()){copiesNeedReview=false;restoredCopies=[];render()}else if(!files.length||expected&&files.length!==expected)warn('Сначала восстановите файлы.');break;
  case 'review':go(4);break;
  case 'send':channel=M.transferable(cart).mode==='direct'?'direct':'human';go(5);break;
- case 'copy':{const ta=document.querySelector('#pro-order-text');ta.focus();ta.select();try{await navigator.clipboard.writeText(ta.value);message='Задание скопировано. Оно не отправлено.'}catch(_){message='Текст выделен; скопируйте его вручную.'}render();const area=document.querySelector('#pro-order-text');area?.focus();area?.select();break}
+ case 'copy':{const ta=$('#pro-order-text');ta.focus();ta.select();try{await navigator.clipboard.writeText(ta.value);message='Задание скопировано. Оно не отправлено.'}catch(_){message='Текст выделен; скопируйте его вручную.'}render();const area=$('#pro-order-text');area?.focus();area?.select();break}
  case 'reopen':{try{sessionStorage.removeItem('fotomag.smart.opened.43');render()}catch(_){warn('Браузер ограничивает доступ к черновику.')}break}
  case 'transfer':{try{const p=M.transferable(cart);if(p.mode!=='direct')throw Error(p.reason);if(handoffOpened())throw Error('Сначала проверьте ранее открытую форму.');const url=FMTransfer.makeURL(cart);sessionStorage.setItem('fotomag.smart.opened.43','1');if(location.origin==='https://fotomag-izhevsk.dynv6.net:8443'){location.assign(url)}else{window.open(url,'_blank','noopener,noreferrer');message='Форма AGFA открывается отдельно. Если недоступна, воспользуйтесь вкладкой «Сотрудник» или «Бот».';render()}}catch(e){warn(e.message)}break}
  case 'clearBroken':{if(!window.confirm('Удалить непроверенный черновик и начать новый? Это действие не отменяет отправленные заявки.'))break;try{sessionStorage.removeItem(M.key);draftBroken=false;remember();render()}catch(_){warn('Хранилище недоступно')}break}
@@ -413,13 +429,17 @@ async function start(){
   const j=await a.json(),doc=new DOMParser().parseFromString(await b.text(),'text/html');M.setCatalog(j.items,[...doc.querySelectorAll('input[name=gift]')].map(e=>e.value));
   try{
    const saved=sessionStorage.getItem(M.key);
+   let pending=sessionStorage.getItem(mugDraftKey);
    if(saved){
-    const restored=M.restore(saved),raw=JSON.parse(saved),current=raw.active?M.restore(JSON.stringify({version:2,rows:[raw.active]}),true)[0]:null;
+    const restored=M.restore(saved),raw=JSON.parse(saved);
+    if(raw.mugPending&&pending){const p=JSON.parse(pending);if(p.base===saved&&p.active?.service==='mugs'&&p.active.cfg?.sku===''){Object.assign(raw,p);pending=null}}
+    const current=raw.active?M.restore(JSON.stringify({version:2,rows:[raw.active]}),true)[0]:null;
     if(current&&raw.edit!==null&&!restored.some(r=>r.id===raw.edit))throw Error('Редактируемая позиция не найдена');
     cart=restored;seq=Math.max(0,...cart.map(x=>x.id));step=cart.length?3:0;
-    message=cart.length?'Черновик восстановлен. Вложения и свободные пожелания не сохранялись.':'';
-    if(current){active=true;service=current.service;cfg=current.cfg;expected=current.fileCount;hadNotes=current.hadNotes;edit=raw.edit;restoredCopies=cfg.individual?[...current.fileCopies]:[];copiesNeedReview=cfg.individual&&expected>0;step=1;message='Восстановлены настройки. При необходимости повторно выберите файлы и введите пожелания.'}
+    message=cart.length?recoveryNotice:'';
+    if(current){active=true;service=current.service;cfg=current.cfg;expected=current.fileCount;hadNotes=current.hadNotes;edit=raw.edit;restoredCopies=cfg.individual?[...current.fileCopies]:[];copiesNeedReview=cfg.individual&&expected>0;step=1;message=recoveryNotice}
    }
+   if(pending)message+=' Незавершённый выбор кружки задайте заново.';
   }catch(_){draftBroken=true}
   const safeCfg=c=>{const {notes,...safe}=c;return safe};
   window.FMProState=Object.freeze({read:()=>({step,active,service,cfg:safeCfg(cfg),edit,fileCount:expected||files.length,actualFiles:files.length,copies:[...copies],query,series,catalogShown,draftBroken,pendingEntry:pendingEntry?{service:pendingEntry.service,cfg:{...pendingEntry.cfg}}:null,cart:cart.map(r=>({id:r.id,service:r.service,cfg:safeCfg(r.cfg),fileCount:r.fileCount,actualFiles:r.files.length,fileCopies:[...r.fileCopies]})),total:M.totals(cart)})});

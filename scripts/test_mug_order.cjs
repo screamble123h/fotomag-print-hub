@@ -49,11 +49,11 @@ assert.equal(groups.get('Хамелеон латте'), 'Хамелеоны');
 assert.equal(groups.get('Молочник'), 'Молочники');
 assert.equal([...groups.values()].filter(group => group === 'Термокружки').length, 0,
   'No current source model is certified as a thermomug; the UI must show an empty category.');
-assert.equal(mug.quantity(1.9), 1);
-assert.equal(mug.quantity(-4), 1);
-assert.equal(mug.quantity(999), 100);
-assert.equal(mug.quantity(''), 1);
-assert.equal(mug.quantity('invalid'), 1);
+for (const value of [1,100,'1','100']) assert.equal(mug.quantity(value),Number(value));
+for (const value of [1.9,-4,999,'','invalid','1.5','101','0','1e2',null,[],[1],true]) {
+  assert.equal(mug.quantity(value),null, 'FM-A07: invalid quantity must not be clamped');
+  assert.equal(mug.orderText(items[0],value,'',base),'', 'No prepared order for invalid quantity');
+}
 const classic = items.find(item => !item.sku);
 const milk = items.find(item => item.sku === '10335');
 assert.equal(classic.price, 650);
