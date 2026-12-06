@@ -13,7 +13,7 @@ const flush = async () => { for (let i = 0; i < 100; i++) await Promise.resolve(
 const HANG = Symbol('pending response');
 
 function fixture(options = {}) {
-  const events = new Map(), windowEvents = new Map(), requests = [], puts = [], tabs = [], timers = new Map();
+  const events = new Map(), windowEvents = new Map(), requests = [], puts = [], tabs = [], copies = [], timers = new Map();
   let nodes, choices, time = 0, timerId = 0, createCount = 0, submitCount = 0, statusCount = 0;
   class Element {
     constructor(id = '') { this.id = id; this.value = ''; this.checked = false; this.files = []; this.dataset = {}; this.disabled = false; this.hidden = false; this.textContent = ''; this.children = []; this.attributes = {}; this.classList = {toggle:() => {}}; }
@@ -21,6 +21,8 @@ function fixture(options = {}) {
     append(...children) { this.children.push(...children); }
     appendChild(child) { this.children.push(child); }
     replaceChildren(...children) { this.children = children; }
+    focus() { this.focused = true; }
+    select() { this.selected = true; }
     closest(selector) {
       if (selector === '#sheet-body') return nodes.get('sheet-body');
       if (selector === '#direct-upload-form') return nodes.get('direct-upload-form');
@@ -29,7 +31,8 @@ function fixture(options = {}) {
     }
   }
   function mount() {
-    nodes = new Map(['sheet-body','direct-upload-form','upload-kind','upload-format','upload-phone','upload-name','upload-comment','upload-consent','upload-files','upload-submit','upload-cancel','upload-new','upload-status','upload-availability','upload-recheck','upload-progress','upload-files-summary','upload-file-list'].map(id => [id, new Element(id)]));
+    nodes = new Map(['sheet-body','direct-upload-form','upload-kind','upload-format','upload-phone','upload-name','upload-comment','upload-consent','upload-files','upload-submit','upload-cancel','upload-new','upload-status','upload-availability','upload-recheck','upload-progress','upload-files-summary','upload-file-list','upload-local-box','upload-local-settings','upload-local-copy'].map(id => [id, new Element(id)]));
+    nodes.get('upload-local-box').hidden = true;
     nodes.get('upload-kind').value = 'photos';
     nodes.get('upload-consent').dataset.consentVersion = '2026-11-26';
     nodes.get('upload-recheck').dataset.formUrl = 'https://fotomag-izhevsk.dynv6.net:8443/#send-files';
@@ -93,17 +96,19 @@ function fixture(options = {}) {
     abort() { this.aborted = true; this.onabort?.(); }
   }
   const window = {open:(...args) => { tabs.push(args); return null; }, addEventListener:(type, handler) => windowEvents.set(type, handler)};
+  if(options.endpoint==='')window.FotoMagPrintOptions = {read:() => options.print || {values:{},summary:''}, show:() => {}, apply:() => {}, lock:() => {},sanitize:(_,value)=>value||{}};
   if (options.storage) {
     window.sessionStorage = options.storage;
     window.dispatchEvent = () => {};
   }
   const context = vm.createContext({document, window, fetch, XMLHttpRequest:XHR, URL, Event, AbortController, crypto:webcrypto, Uint8Array, TextEncoder,
+    navigator:{clipboard:{writeText:async text => {if(options.clipboardDenied)throw Error('Denied');copies.push(text);}}},
     setTimeout:(fn, delay) => { const id = ++timerId; timers.set(id, {at:time + delay, fn}); return id; }, clearTimeout:id => timers.delete(id)});
   if (options.storage) vm.runInContext(sessionSource, context, {filename:'order-session.js'});
   vm.runInContext(source, context, {filename:'direct-upload.js'});
   const emit = (type, target) => { const event = {type, target:typeof target === 'string' ? nodes.get(target) : target, preventDefault:() => {}}; for (const handler of events.get(type) || []) handler(event); };
   return {
-    session:window.FotoMagOrderSession, api:window.FotoMagDirectUpload, requests, puts, tabs, timers,
+    session:window.FotoMagOrderSession, api:window.FotoMagDirectUpload, requests, puts, tabs, copies, timers,
     node:id => nodes.get(id),
     click:id => emit('click', id),
     fill:(key, value) => { const el = nodes.get('upload-' + key); if (key === 'consent') el.checked = value; else el.value = value; emit('input', el); },
@@ -327,11 +332,35 @@ async function prepare(f, files = [file('нейтральный.jpg'), file('д�
     f.fill('kind', 'id450'); f.fill('format', '4x6');
     f.files([file('client_<img onerror=alert(1)>.pdf')]);
     assert.equal(f.node('upload-file-list').children[0].children[0].textContent, 'client_<img onerror=alert(1)>.pdf');
+    f.click('upload-recheck'); assert.equal(f.tabs.length,0,'FM-A02: show warning before leaving');
+    assert.equal(f.node('upload-local-box').hidden,false);assert.equal(f.node('upload-local-settings').selected,true);
+    assert.match(f.node('upload-local-settings').value,/4×6/);
     f.click('upload-recheck'); const url = new URL(f.tabs[0][0]);
     assert.equal(url.searchParams.get('kind'), 'id450'); assert.equal(url.searchParams.get('format'), '4x6');
     assert.equal(url.hash, '#send-files'); assert.equal(f.requests.length, 0); assert.equal(f.node('upload-submit').disabled, true);
     f.node('upload-recheck').dataset.formUrl = 'https://attacker.test/#send-files'; f.click('upload-recheck'); assert.equal(f.tabs.length, 1);
     console.log('PASS public API disabled, safe filenames, allowlisted LAN context');
+  }
+  {
+    const print={values:{color:'color',sides:'duplex',copies:3,pages:'1,3-5',scale:'actual'},summary:'Цветность: Цветная · Стороны: Двусторонняя · Страницы: 1,3-5 · Масштаб: 100% · Экземпляров каждого документа: 3'};
+    const f=fixture({endpoint:'',print});await flush();
+    f.fill('kind','documents');f.fill('name','FM_TEST_NE_SEND');f.fill('phone','PRIVATE_TEST');f.fill('comment','PRIVATE_NOTE');f.fill('consent',true);f.files([file('PRIVATE_FILE.pdf')]);
+    f.click('upload-recheck');assert.equal(f.tabs.length,0);assert.equal(f.node('upload-local-settings').value,'Печать документов\n'+print.summary+'\nPRIVATE_NOTE');
+    f.click('upload-local-copy');await flush();assert.deepEqual(f.copies,['Печать документов\n'+print.summary+'\nPRIVATE_NOTE']);
+    f.fill('comment','PRIVATE_NOTE_2');assert.equal(f.node('upload-local-box').hidden,true);
+    f.click('upload-recheck');assert.equal(f.tabs.length,0,'Changed fields require review again');f.click('upload-recheck');
+    assert.equal(f.tabs.length,1);const url=new URL(f.tabs[0][0]);assert.deepEqual([...url.searchParams],[['kind','documents']]);assert.equal(url.hash,'#send-files');
+    assert.equal(f.node('upload-name').value,'FM_TEST_NE_SEND');assert.equal(f.node('upload-file-list').children.length,1);assert.equal(f.requests.length,0);
+    assert.doesNotMatch(f.tabs[0][0],/PRIVATE_|FM_TEST_NE_SEND/,'No contact, free text or filename in URL');
+    assert.doesNotMatch(f.copies.join(''),/PRIVATE_TEST|PRIVATE_FILE|FM_TEST_NE_SEND/,'Copy contains settings and wishes, without contact or filenames');
+    print.error='Укажите страницы в виде 1,3–5.';f.click('upload-recheck');assert.equal(f.tabs.length,1);assert.match(f.api.getState().status,/Укажите страницы/);
+    const denied=fixture({endpoint:'',clipboardDenied:true});denied.click('upload-recheck');denied.click('upload-local-copy');await flush();assert.match(denied.api.getState().status,/вручную/);assert.equal(denied.node('upload-local-settings').selected,true);assert.equal(denied.tabs.length,0);
+    const html=fs.readFileSync(path.join(__dirname,'../index.html'),'utf8');
+    assert.match(html,/<textarea id="upload-local-settings" readonly[^>]*aria-describedby="upload-local-warning"/);
+    assert.ok(html.indexOf('id="upload-local-warning"')<html.indexOf('id="upload-recheck"'));
+    assert.match(html,/Остальные настройки скопируйте и укажите заново/);assert.match(html,/Если в AGFA уже есть заказ, он останется/);
+    assert.doesNotMatch(html,/собственной корзины|Прикрепить исходное фото здесь/);
+    console.log('PASS FM-A02/06: pre-navigation review, manual settings copy, invalidation, clipboard fallback, no PII/filename URL, source state retained and current FAQ');
   }
   {
     const f = fixture({fetch:({path}) => path.endsWith('/status') ? {receipt:'FM-TEST-1', status:'received', downloaded_to_pc:true} : undefined});

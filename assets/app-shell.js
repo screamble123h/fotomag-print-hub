@@ -1,15 +1,5 @@
 (()=>{
-'use strict';
-const sheet=document.getElementById('sheet');
-const sheetBody=document.getElementById('sheet-body');
-const sheetTitle=document.getElementById('sheet-title');
-const sheetKicker=document.getElementById('sheet-kicker');
-const sheetIcon=document.getElementById('sheet-icon');
-const scroll=document.getElementById('screen-scroll');
-const toast=document.getElementById('toast');
-const navButtons=[...document.querySelectorAll('.dock-btn')];
-if(!sheet||!sheetBody||!sheetTitle||!sheetKicker||!sheetIcon||!scroll)return;
-const sections=Object.freeze({
+'use strict';const sheet=document.getElementById('sheet');const sheetBody=document.getElementById('sheet-body');const sheetTitle=document.getElementById('sheet-title');const sheetKicker=document.getElementById('sheet-kicker');const sheetIcon=document.getElementById('sheet-icon');const scroll=document.getElementById('screen-scroll');const toast=document.getElementById('toast');const navButtons=[...document.querySelectorAll('.dock-btn')];if(!sheet||!sheetBody||!sheetTitle||!sheetKicker||!sheetIcon||!scroll)return;const sections=Object.freeze({
 photos: { title: 'Печать фотографий', kicker: 'Фотоуслуги', icon: 'photos', route: '#photo-print' },
 id450: { title: 'Фото на документы', kicker: 'Ваше фото на любом фоне · 450 ₽', icon: 'id450', route: '#order450' },
 documents: { title: 'Документы и PDF', kicker: 'Печать с телефона', icon: 'documents', route: '#documents' },
@@ -22,154 +12,66 @@ bots: { title: 'Выберите бота', kicker: 'Автоматически�
 location: { title: 'Где мы находимся', kicker: 'FotoMag · Ижевск', icon: 'location', route: '#location' },
 prices: { title: 'Услуги и цены', kicker: 'Прайс FotoMag', icon: 'prices', route: '#prices' },
 help: { title: 'Вопросы и ответы', kicker: 'Помощь клиенту', icon: 'help', route: '#help' }
-});
-const hashRoutes=Object.freeze({
+});const hashRoutes=Object.freeze({
 '#photo-print':'photos','#photos':'photos','#order450':'id450','#promo450':'id450',
 '#id-photo':'studio','#documents':'documents','#docs':'documents','#shop':'shop','#send-files':'upload',
 '#personal-contacts':'personal','#direct':'personal','#bots':'bots','#location':'location',
 '#prices':'prices','#help':'help','#faq':'help','#wifi':'wifi'
-});
-const get=id=>document.getElementById(id);
-let active='home';
-let returnFocus=null;
-let uploadScriptPromise, uploadFailures=0;
-let uploadViewSequence=0;
-function loadUploadScript(src,type){
+});const get=id=>document.getElementById(id);let active='home';let returnFocus=null;let uploadScriptPromise, uploadErrors=0;let uploadViewId=0;function loadUploadScript(src,type){
 return new Promise((resolve,reject)=>{
-const script=document.createElement('script');
-script.src=src;if(type) script.type=type;
-script.onload=()=>resolve(script);script.onerror=()=>{script.remove();reject();};
-document.head.appendChild(script);
-});
-}
+const script=document.createElement('script');script.src=src;if(type) script.type=type;script.onload=()=>resolve(script);script.onerror=()=>{script.remove();reject();};document.head.appendChild(script);});}
 function loadUploadStyle(){
-const old=document.getElementById('upload-preview-style');
-if(old)return old.sheet ? Promise.resolve(old) : new Promise((resolve,reject)=>{
-old.addEventListener('load',()=>resolve(old),{once:true});old.addEventListener('error',reject,{once:true});
-});
-return new Promise((resolve,reject)=>{
-const link=document.createElement('link');link.id='upload-preview-style';link.rel='stylesheet';
-link.href='assets/upload-preview.css?v=9087fc2270cdba1d';
-link.onload=()=>resolve(link);link.onerror=()=>{link.remove();reject();};
-document.head.appendChild(link);
-});
-}
+const old=document.getElementById('upload-preview-style');if(old)return old.sheet ? Promise.resolve(old) : new Promise((resolve,reject)=>{
+old.addEventListener('load',()=>resolve(old),{once:true});old.addEventListener('error',reject,{once:true});});return new Promise((resolve,reject)=>{
+const link=document.createElement('link');link.id='upload-preview-style';link.rel='stylesheet';link.href='assets/upload-preview.css?v=9087fc2270cdba1d';link.onload=()=>resolve(link);link.onerror=()=>{link.remove();reject();};document.head.appendChild(link);});}
 function initUploadView(){
-const sequence=++uploadViewSequence;
-if(!uploadScriptPromise && !window.FotoMagDirectUpload){
-const retry=uploadFailures ? '&retry='+uploadFailures : '';
-void Promise.all([
+const sequence=++uploadViewId;if(!uploadScriptPromise && !window.FotoMagDirectUpload){
+const retry=uploadErrors ? '&retry='+uploadErrors : '';void Promise.all([
 loadUploadStyle(),
 window.FotoMagUploadPreview ? Promise.resolve() : loadUploadScript('assets/upload-preview.js?v=4b03c70a9616be2f'+retry)
 ]).then(()=>{
-window.FotoMagPreviewReady=true;
-window.FotoMagDirectUpload?.refreshPreviews?.();
-}).catch(()=>{window.FotoMagPreviewReady=false;window.FotoMagUploadPreview?.release?.();});
-uploadScriptPromise=loadUploadScript('assets/direct-upload.js?v=ef18d115b96a993b'+retry,'module').then(()=>{
-if(!window.FotoMagDirectUpload) throw new Error('Upload unavailable');
-}).catch(error=>{
-uploadFailures++;
-uploadScriptPromise=null;
-throw error;
-});
-}
+window.FotoMagPreviewReady=true;window.FotoMagDirectUpload?.refreshPreviews?.();}).catch(()=>{window.FotoMagPreviewReady=false;window.FotoMagUploadPreview?.release?.();});uploadScriptPromise=loadUploadScript('assets/direct-upload.js?v=56fc3bc4d4a2630e'+retry,'module').then(()=>{
+if(!window.FotoMagDirectUpload) throw new Error('Upload unavailable');}).catch(error=>{
+uploadErrors++;uploadScriptPromise=null;throw error;});}
 Promise.resolve(uploadScriptPromise).then(()=>{
-if(sequence===uploadViewSequence && active==='upload' && sheet.open)
-window.FotoMagDirectUpload?.onView();
-}).catch(()=>{
-const note=sheetBody.querySelector('#upload-availability');
-if(sequence===uploadViewSequence && note){
-note.textContent='Форма не загрузилась. Повторите попытку.';
-get('upload-recheck').textContent='Загрузить форму ещё раз';
-}
-});
-}
-let messageTimer;
-let openTimer;
-let selectedFormat='35x45';
-const formatOptions=Object.freeze({
+if(sequence===uploadViewId && active==='upload' && sheet.open)
+window.FotoMagDirectUpload?.onView();}).catch(()=>{
+const note=sheetBody.querySelector('#upload-availability');if(sequence===uploadViewId && note){
+note.textContent='Форма не загрузилась. Повторите попытку.';get('upload-recheck').textContent='Загрузить форму ещё раз';}
+});}
+let messageTimer;let openTimer;let idFormat='35x45';const formatOptions=Object.freeze({
 '35x45': {label:'35×45 мм',count:8},
 '3x4': {label:'3×4 см',count:6},
 '4x6': {label:'4×6 см',count:4}
-});
-const isValidFormat=value=>Object.hasOwn(formatOptions, value);
-const incoming=new URLSearchParams(location.search);
-function historyContext(){
-const s=history.state,c={};
-if(!s?.view || s.view!==hashRoutes[location.hash])return c;
-if(isValidFormat(s.format)){
-c.format=s.format;
-if(s.view==='personal' && s.orderFormat) c.orderFormat=formatOptions[s.format];
-}
-if(s.view==='upload' && ['photos','documents','id450'].includes(s.uploadKind)) c.uploadKind=s.uploadKind;
-return c;
-}
-const initialContext=historyContext();
-if(isValidFormat(initialContext.format)) selectedFormat=initialContext.format;
-else if(isValidFormat(incoming.get('format'))) selectedFormat=incoming.get('format');
-function uploadContext(options={}){
-const saved=window.FotoMagDirectUpload?.getState();
-if(saved?.hasDraft || saved?.pending || saved?.sending || saved?.receipt)return;
-const kind=options.uploadKind || incoming.get('kind');
-const select=sheetBody.querySelector('#upload-kind');
-if(select && ['photos','documents','id450'].includes(kind)) select.value=kind;
-const format=sheetBody.querySelector('#upload-format');
-if(format) format.value=selectedFormat;
-}
+});const isValidFormat=value=>Object.hasOwn(formatOptions, value);const incoming=new URLSearchParams(location.search);function historyContext(){
+const s=history.state,c={};if(!s?.view || s.view!==hashRoutes[location.hash])return c;if(isValidFormat(s.format)){
+c.format=s.format;if(s.view==='personal' && s.orderFormat) c.orderFormat=formatOptions[s.format];}
+if(s.view==='upload' && ['photos','documents','id450'].includes(s.uploadKind)) c.uploadKind=s.uploadKind;return c;}
+const initial=historyContext();if(isValidFormat(initial.format)) idFormat=initial.format;else if(isValidFormat(incoming.get('format'))) idFormat=incoming.get('format');function uploadContext(options={}){
+const saved=window.FotoMagDirectUpload?.getState();if(saved?.hasDraft || saved?.pending || saved?.sending || saved?.receipt)return;const kind=options.uploadKind || incoming.get('kind');const select=sheetBody.querySelector('#upload-kind');if(select && ['photos','documents','id450'].includes(kind)) select.value=kind;const format=sheetBody.querySelector('#upload-format');if(format) format.value=idFormat;}
 function leaveUpload(){
-if(active==='upload') window.FotoMagDirectUpload?.onLeave();
-}
+if(active==='upload') window.FotoMagDirectUpload?.onLeave();}
 function makeOrderText(option){
-return `Здравствуйте! Фото на документы с моей фотографии на любом фоне. Формат ${option.label}, ${option.count} шт. на листе 10×15 см. Услуга 450 ₽. Фото прикрепляю. Подтвердите, пожалуйста, подходит ли снимок и когда будет готово.`;
-}
+return `Здравствуйте! Фото на документы с моей фотографии на любом фоне. Формат ${option.label}, ${option.count} шт. на листе 10×15 см. Услуга 450 ₽. Фото прикрепляю. Подтвердите, пожалуйста, подходит ли снимок и когда будет готово.`;}
 function updateFormatUI(){
-const option=formatOptions[selectedFormat];
-for(const b of sheetBody.querySelectorAll('[data-format]')){
-const selected=b.dataset.format===selectedFormat;
-b.classList.toggle('is-selected',selected);
-b.setAttribute('aria-pressed',String(selected));
-}
-const summary=sheetBody.querySelector('#id-format-summary');
-if(summary) summary.textContent=`Выбрано: ${option.label} — ${option.count} фото на листе 10×15 см.`;
-const copy=sheetBody.querySelector('#copy-order450');
-if(copy) copy.dataset.copy=`Фото на документы ${option.label}, ${option.count} шт. — 450 ₽`;
-}
+const option=formatOptions[idFormat];const smart=sheetBody.querySelector('a.upload-service-cta');if(smart)smart.hash='fm431='+encodeURIComponent(JSON.stringify({v:1,s:'id',c:{idFormat:idFormat}}));for(const b of sheetBody.querySelectorAll('[data-format]')){
+const selected=b.dataset.format===idFormat;b.classList.toggle('is-selected',selected);b.setAttribute('aria-pressed',String(selected));}
+const summary=sheetBody.querySelector('#id-format-summary');if(summary) summary.textContent=`Выбрано: ${option.label} — ${option.count} фото на листе 10×15 см.`;const copy=sheetBody.querySelector('#copy-order450');if(copy) copy.dataset.copy=`Фото на документы ${option.label}, ${option.count} шт. — 450 ₽`;}
 function updatePersonalContext(option){
-const note=sheetBody.querySelector('#personal-service-context');
-const email=sheetBody.querySelector('#direct-email');
-const text=sheetBody.querySelector('#personal-order-text');
-const copy=sheetBody.querySelector('#copy-personal-order');
-if(text){text.hidden=!option;text.value=option?makeOrderText(option):'';}
+const note=sheetBody.querySelector('#personal-service-context');const email=sheetBody.querySelector('#direct-email');const text=sheetBody.querySelector('#personal-order-text');const copy=sheetBody.querySelector('#copy-personal-order');if(text){text.hidden=!option;text.value=option?makeOrderText(option):'';}
 if(copy){copy.hidden=!option;copy.dataset.copy=option?makeOrderText(option):'';}
 if(option){
-if(note) note.textContent=`Фото на документы за 450 ₽. ${option.label} — ${option.count} шт. на 10×15. Прикрепите снимок с любого фона в чате и дождитесь подтверждения.`;
-if(email) email.href='mailto:kodakprint@yandex.ru?subject='+encodeURIComponent('FotoMag — фото на документы 450 ₽')+'&body='+encodeURIComponent(makeOrderText(option));
-} else {
-if(note) note.textContent='Выберите способ связи и прикрепите фотографию или документ в открывшемся приложении.';
-}
+if(note) note.textContent=`Фото на документы за 450 ₽. ${option.label} — ${option.count} шт. на 10×15. Прикрепите снимок с любого фона в чате и дождитесь подтверждения.`;if(email) email.href='mailto:kodakprint@yandex.ru?subject='+encodeURIComponent('FotoMag — фото на документы 450 ₽')+'&body='+encodeURIComponent(makeOrderText(option));} else {
+if(note) note.textContent='Выберите способ связи и прикрепите фотографию или документ в открывшемся приложении.';}
 }
 function announce(message){
-if(!toast)return;
-toast.textContent=message;
-toast.classList.add('show');
-clearTimeout(messageTimer);
-messageTimer=setTimeout(()=>toast.classList.remove('show'), 2200);
-}
+if(!toast)return;toast.textContent=message;toast.classList.add('show');clearTimeout(messageTimer);messageTimer=setTimeout(()=>toast.classList.remove('show'), 2200);}
 function selectedDock(section){
-const key=['services','reviews','location','home','bots'].includes(section) ? section : 'home';
-for (const node of navButtons){
-const isSelected=node.dataset.action===key;
-node.classList.toggle('is-active', isSelected);
-if(isSelected) node.setAttribute('aria-current', 'page');
-else node.removeAttribute('aria-current');
-}
+const key=['services','reviews','location','home','bots'].includes(section) ? section : 'home';for (const node of navButtons){
+const isSelected=node.dataset.action===key;node.classList.toggle('is-active', isSelected);if(isSelected) node.setAttribute('aria-current', 'page');else node.removeAttribute('aria-current');}
 }
 function openView(section, options={}){
-const config=sections[section];
-const template=get('screen-' + section);
-if(!config || !template)return;
-clearTimeout(openTimer);
-leaveUpload();
+const config=sections[section];const template=get('screen-' + section);if(!config || !template)return;clearTimeout(openTimer);leaveUpload();
 active=section;
 sheetKicker.textContent=config.kicker;
 sheetTitle.textContent=config.title;
@@ -194,7 +96,7 @@ sheetBody.scrollTop=0;
 selectedDock(section);
 if(options.setHash!==false && window.location.hash!==config.route){
 try { history.pushState({ view: section, orderFormat: options.orderFormat,
-uploadKind: options.uploadKind, format: selectedFormat }, '', config.route); }
+uploadKind: options.uploadKind, format: idFormat }, '', config.route); }
 catch (_) { location.hash=config.route; }
 }
 const closeBtn=get('sheet-close');
@@ -228,7 +130,7 @@ return true;
 const destination=new URL('https://fotomag-izhevsk.dynv6.net:8443/#send-files');
 const kind=options.uploadKind || incoming.get('kind') || 'photos';
 destination.searchParams.set('kind', ['photos','documents','id450'].includes(kind) ? kind : 'photos');
-if(kind==='id450') destination.searchParams.set('format', selectedFormat);
+if(kind==='id450') destination.searchParams.set('format', idFormat);
 window.open(destination.href, '_blank', 'noopener,noreferrer');
 announce('Откройте форму в сети AGFA.');
 }
@@ -254,7 +156,7 @@ return;
 const trigger=event.target.closest('[data-action]');
 if(trigger && (!trigger.closest('#sheet-body') || trigger.hasAttribute('data-sheet-nav'))){
 event.preventDefault();
-const orderFormat=trigger.id==='id450-personal' ? formatOptions[selectedFormat] : undefined;
+const orderFormat=trigger.id==='id450-personal' ? formatOptions[idFormat] : undefined;
 navigate(trigger.dataset.action, orderFormat, trigger.dataset.uploadKind);
 return;
 }
@@ -277,9 +179,9 @@ return;
 }
 const format=event.target.closest('[data-format]');
 if(format && format.closest('#sheet-body') && isValidFormat(format.dataset.format)){
-selectedFormat=format.dataset.format;
+idFormat=format.dataset.format;
 updateFormatUI();
-try {history.replaceState({...history.state, view:active, format:selectedFormat},'',location.href);}catch(_){}
+try {history.replaceState({...history.state, view:active, format:idFormat},'',location.href);}catch(_){}
 return;
 }
 const copy=event.target.closest('[data-copy]');
@@ -339,7 +241,7 @@ sheet.addEventListener('cancel', ()=>leaveUpload());
 window.addEventListener('popstate', ()=>{
 const section=hashRoutes[location.hash];
 const context=historyContext();
-if(isValidFormat(context.format)) selectedFormat=context.format;
+if(isValidFormat(context.format)) idFormat=context.format;
 if(section && !openUploadOnLocalFotoMag(section, false, context))
 openView(section, { ...context, setHash: false });
 else if(!section) closeView();
@@ -348,8 +250,8 @@ window.addEventListener('hashchange', ()=>{
 const section=hashRoutes[location.hash];
 if(section && section!==active && !openUploadOnLocalFotoMag(section)) openView(section, { setHash: false });
 });
-if(!openUploadOnLocalFotoMag(hashRoutes[location.hash], false, initialContext)){
-if(hashRoutes[location.hash]) openView(hashRoutes[location.hash], { ...initialContext, setHash: false });
+if(!openUploadOnLocalFotoMag(hashRoutes[location.hash], false, initial)){
+if(hashRoutes[location.hash]) openView(hashRoutes[location.hash], { ...initial, setHash: false });
 else selectedDock('home');
 }
 })();

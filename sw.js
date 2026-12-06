@@ -1,13 +1,13 @@
 /* Public static storefront only. Never cache order data, file uploads or API responses. */
 'use strict';
-const SHELL_REVISION = '2bedd90ef3449751';
+const SHELL_REVISION = '5d90d16a8913bae5';
 const SCOPE = new URL(self.registration.scope);
 const CACHE_PREFIX = 'fotomag-public:' + SCOPE.pathname + ':';
 const CACHE_NAME = CACHE_PREFIX + SHELL_REVISION;
 const PAGES = new Set(['index.html', 'mugs.html', 'souvenirs.html', 'privacy.html']);
 const CODE = new Set([
   'app-shell.css', 'home-v5.css', 'app-shell.js', 'direct-upload.js', 'upload-preview.js', 'upload-preview.css', 'order-session.js',
-  'client-tools.js', 'print-options.js', 'mugs.css', 'mugs.js', 'souvenirs.css', 'souvenirs.js', 'mug-catalog.json'
+  'client-tools.js', 'print-options.js', 'mugs.css', 'mug-product.js', 'mugs.js', 'souvenirs.css', 'souvenirs.js', 'mug-catalog.json'
 ].map(file => 'assets/' + file));
 const MEDIA = [
   'assets/fotomag_logo_official.svg', 'assets/manrope-cyrillic.woff2',

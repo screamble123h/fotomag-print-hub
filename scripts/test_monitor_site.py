@@ -1,17 +1,23 @@
 """Offline tests of deployed-page HTTP and monitor bookkeeping."""
 import contextlib
+import builtins
 import datetime as dt
 import io
 import json
+from email.message import Message
 from pathlib import Path
 import tempfile
+import threading
+import time
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 from urllib.error import HTTPError
 from urllib.parse import urlsplit
 
 import monitor_site as monitor
 from release_assets import asset_url
+import static_verify as static
+from static_test_support import Snapshot
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -25,6 +31,7 @@ def local_response(url, limit, allowed, expected):
     if url.startswith(monitor.LAN_HEALTH.split("api/")[0]) and not suffix:
         data = data.replace(b'<meta content="" name="fotomag-upload-api"', b'<meta content="' +
                             monitor.LAN_HEALTH[:-len("/api/health")].encode() + b'" name="fotomag-upload-api"')
+        data = data.replace(b"connect-src 'none'", b"connect-src 'self'")
     assert len(data) <= limit
     return data, 200
 
@@ -102,17 +109,33 @@ class HourlyLogTests(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
-        self.directory = Path(temp.name)
+        self.directory = Path(temp.name).resolve()
+        self.snapshot = Snapshot(self.directory)
         self.args = ["--log-dir", str(self.directory)]
         self.clock = dt.datetime(2026, 11, 28, 14, tzinfo=dt.timezone.utc)
         for context in (patch.object(monitor, "local_clock", return_value=(self.clock, "test")),
-                        patch.object(monitor, "read_url", side_effect=local_response),
+                        patch.object(monitor, "ROOT", self.snapshot.root),
+                        patch.object(monitor, "read_url", side_effect=self.snapshot.monitor_read),
                         contextlib.redirect_stdout(io.StringIO())):
             context.__enter__()
             self.addCleanup(context.__exit__, None, None, None)
 
     def latest(self):
         return json.loads((self.directory / "latest.json").read_text(encoding="utf-8"))
+
+    def test_explicit_manifest_runs_without_importing_deployment_tools(self):
+        payload = {"schema": 1, "source_commit": self.snapshot.expectation["commit"],
+                   "public": self.snapshot.expectation["public"], "lan": self.snapshot.expectation["lan"]}
+        manifest = self.directory / "reviewed-manifest.json"
+        manifest.write_text(json.dumps(payload))
+        original_import = builtins.__import__
+        def guarded_import(name, *args, **kwargs):
+            if name == "lan_release":
+                raise AssertionError("Manifest-backed monitoring must not import deployment tools")
+            return original_import(name, *args, **kwargs)
+        with patch.object(builtins, "__import__", side_effect=guarded_import):
+            self.assertEqual(monitor.main([*self.args, "--release-manifest", str(manifest)]), 0)
+        self.assertEqual(self.latest()["expected_commit"], payload["source_commit"])
 
     def test_full_after_public_only_same_hour_runs_requested_checks(self):
         self.assertEqual(monitor.main(self.args), 0)
@@ -144,12 +167,254 @@ class HourlyLogTests(unittest.TestCase):
         def fetch(url, *args):
             if url == monitor.LAN_HEALTH[:-len("api/health")]:
                 raise HTTPError(url, 404, "Not found", {}, None)
-            return local_response(url, *args)
+            return self.snapshot.monitor_read(url, *args)
         with patch.object(monitor, "read_url", side_effect=fetch):
             self.assertEqual(monitor.main([*self.args, "--lan", monitor.LAN_HEALTH]), 1)
         checks = {row["name"]: row["status"] for row in self.latest()["checks"]}
         self.assertEqual(checks["lan_receiver_health"], "healthy")
         self.assertEqual(checks["lan_order_page"], "unhealthy")
+
+    def test_existing_command_adds_separate_public_and_lan_smart_checks(self):
+        args = [*self.args, "--lan", monitor.LAN_HEALTH, "--receiver-status", monitor.RECEIVER_STATUS]
+        with patch.object(monitor, "check_receiver", return_value={"age_seconds": 4}):
+            self.assertEqual(monitor.main(args), 0)
+        checks = {row["name"]: row["status"] for row in self.latest()["checks"]}
+        self.assertEqual(len(checks), 10)
+        self.assertTrue(all(status == "healthy" for status in checks.values()))
+        for name in ("public_smart_order", "public_smart_confirmation", "lan_smart_order", "lan_smart_confirmation"):
+            self.assertIn(name, checks)
+        self.assertEqual(self.latest()["timezone"], "Europe/Samara")
+        self.assertEqual([url for url in self.snapshot.requests if "/api/" in url], [monitor.LAN_HEALTH])
+        self.assertLess(len(self.snapshot.requests), 160)
+        self.assertFalse(any("/assets/mugs/" in url for url in self.snapshot.requests))
+
+    def test_all_smart_404_are_separately_unhealthy_with_healthy_lan_health(self):
+        self.snapshot.missing = {name for name in self.snapshot.public if name.startswith("assets/smart-order/")}
+        self.assertEqual(monitor.main([*self.args, "--lan", monitor.LAN_HEALTH]), 1)
+        checks = {row["name"]: row["status"] for row in self.latest()["checks"]}
+        for name in ("public_smart_order", "public_smart_confirmation", "lan_smart_order", "lan_smart_confirmation"):
+            self.assertEqual(checks[name], "unhealthy")
+        for name in ("public_index", "public_mugs", "public_souvenirs", "lan_order_page", "lan_receiver_health"):
+            self.assertEqual(checks[name], "healthy")
+
+    def test_changed_expected_deployment_is_not_skipped_in_same_hour(self):
+        self.assertEqual(monitor.main(self.args), 0)
+        first = self.latest()
+        name = "assets/smart-order/service-other.webp"
+        original = (self.snapshot.root / name).read_bytes()
+        (self.snapshot.root / name).write_bytes(original[:-1] + bytes([original[-1] ^ 1]))
+        self.assertEqual(monitor.main(self.args), 1)
+        self.assertNotEqual(first["config_key"], self.latest()["config_key"])
+        self.assertEqual(len(next(self.directory.glob("*.jsonl")).read_text(encoding="utf-8").splitlines()), 2)
+
+    def test_explicit_private_manifest_is_supported_without_requesting_it(self):
+        manifest = self.directory / "private-build-manifest.json"
+        manifest.write_text(json.dumps({"schema": 1, "source_commit": "b" * 40,
+                                        "public": self.snapshot.expectation["public"],
+                                        "lan": self.snapshot.expectation["lan"]}), encoding="utf-8")
+        with patch.object(monitor, "ROOT", self.directory / "unused-checkout"):
+            self.assertEqual(monitor.main([*self.args, "--release-manifest", str(manifest)]), 0)
+        self.assertFalse(any("manifest.json" in url for url in self.snapshot.requests))
+
+
+class SmartPageMonitorTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temp = tempfile.TemporaryDirectory(prefix="fotomag-smart-monitor-")
+        cls.addClassCleanup(cls.temp.cleanup)
+        cls.snapshot = Snapshot(cls.temp.name)
+
+    def setUp(self):
+        self.snapshot.requests.clear()
+        self.snapshot.missing.clear()
+        self.snapshot.overrides.clear()
+        context = patch.object(monitor, "read_url", side_effect=self.snapshot.monitor_read)
+        context.start()
+        self.addCleanup(context.stop)
+
+    def test_each_critical_smart_dependency_404_fails_both_scopes(self):
+        for base, flavor in ((static.PUBLIC_BASE, "public"), (static.LAN_BASE, "lan")):
+            files = self.snapshot.expectation[flavor]
+            for page in static.SMART_REQUIRED:
+                for name in static.smart_roots(page, files):
+                    with self.subTest(base=base, page=page, missing=name):
+                        self.snapshot.missing = {(base, name)}
+                        result = monitor.run_check("smart", flavor, lambda: monitor.check_smart_page(page, files, base))
+                        self.assertEqual(result["status"], "unhealthy")
+                        self.assertEqual(result["reason"], "http_error_404")
+
+    def test_old_smart_html_or_dependency_cannot_report_healthy(self):
+        for base, flavor in ((static.PUBLIC_BASE, "public"), (static.LAN_BASE, "lan")):
+            files = self.snapshot.expectation[flavor]
+            for page, name in ((static.SMART_INDEX, static.SMART_INDEX),
+                               (static.SMART_RECEIVE, static.SMART_RECEIVE),
+                               (static.SMART_INDEX, "assets/smart-order/ui.js"),
+                               (static.SMART_RECEIVE, "assets/smart-order/receive.js")):
+                with self.subTest(base=base, page=page, old=name):
+                    body = self.snapshot.public[name]
+                    self.snapshot.overrides = {(base, name): body[:-1] + bytes([body[-1] ^ 1])}
+                    result = monitor.run_check("smart", flavor, lambda: monitor.check_smart_page(page, files, base))
+                    self.assertEqual(result["status"], "unhealthy")
+                    self.assertIn("byte_hash_mismatch", result["reason"])
+
+    def test_missing_versioned_endpoint_fails_when_bare_resource_is_healthy(self):
+        files = self.snapshot.expectation["public"]
+        name = "assets/smart-order/model.js"
+        self.snapshot.missing = {static.PUBLIC_BASE + name + "?v=" + files[name]["sha256"][:16]}
+        result = monitor.run_check("smart", "public", lambda: monitor.check_smart_page(static.SMART_INDEX, files))
+        self.assertEqual(result["status"], "unhealthy")
+        self.assertEqual(result["reason"], "http_error_404")
+
+    def test_unapproved_origins_and_non_static_api_paths_are_rejected(self):
+        for url in ("https://example.invalid/index.html", static.LAN_BASE + "api/orders",
+                    static.PUBLIC_BASE + "../other-project/file.js", static.PUBLIC_BASE + "assets/%2e%2e/file.js"):
+            with self.subTest(url=url):
+                self.assertFalse(monitor.approved_url(url, {url}))
+        self.assertTrue(monitor.approved_url(monitor.LAN_HEALTH, {monitor.LAN_HEALTH}))
+
+    def test_reviewed_production_manifest_still_checks_both_old_smart_pages(self):
+        # Old profile metadata intentionally has no entry/helper/category art.
+        # A first-page 404 must be unhealthy, not an incompatible-manifest error
+        # or a skipped check. All other fixture pages remain healthy.
+        payload = {"schema": 1, "source_commit": static.SMART_43_COMMIT}
+        for flavor in ("public", "lan"):
+            payload[flavor] = {name: dict(info) for name, info in self.snapshot.expectation[flavor].items()
+                               if name not in static.SMART_POST_43 and not name.startswith("assets/smart-order/service-")}
+            payload[flavor].update({name: dict(info) for name, info in static.SMART_43_PAGES.items()})
+        with tempfile.TemporaryDirectory() as directory:
+            manifest = Path(directory).resolve() / "production-manifest.json"
+            manifest.write_text(json.dumps(payload))
+            self.snapshot.missing = set(static.SMART_43_PAGES)
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output), patch.object(monitor, "ROOT", self.snapshot.root), \
+                    patch.object(monitor, "check_receiver", return_value={"age_seconds": 0}):
+                result = monitor.main(["--log-dir", str(manifest.parent), "--release-manifest", str(manifest),
+                                       "--lan", monitor.LAN_HEALTH, "--receiver-status", monitor.RECEIVER_STATUS])
+            record = json.loads(output.getvalue())
+            self.assertEqual(result, 1)
+            self.assertEqual(record["expected_commit"], static.SMART_43_COMMIT)
+            failures = [row for row in record["checks"] if row["status"] != "healthy"]
+            self.assertEqual({row["name"] for row in failures}, {"public_smart_order", "public_smart_confirmation",
+                                                                 "lan_smart_order", "lan_smart_confirmation"})
+            self.assertTrue(all(row["reason"] == "http_error_404" for row in failures))
+            self.assertEqual(len(record["checks"]), 10)
+
+
+class MonitorHTTPGuards(unittest.TestCase):
+    def response(self, url, *, body=b"ok", length=None, final=None):
+        response = MagicMock()
+        response.__enter__.return_value = response
+        response.url, response.status = final or url, 200
+        response.headers = Message()
+        response.headers["Content-Type"] = "text/html"
+        if length is not None:
+            response.headers["Content-Length"] = length
+        response.read1.side_effect = [body, b""]
+        opener = MagicMock()
+        opener.open.return_value = response
+        return opener, response
+
+    def test_actual_reader_bounds_declared_and_streamed_response_bodies(self):
+        url = monitor.PUBLIC_BASE + "index.html"
+        for body, length in ((b"ok", "999"), (b"too large", None), (b"ok", "invalid")):
+            opener, _ = self.response(url, body=body, length=length)
+            with self.subTest(length=length), patch.object(monitor, "build_opener", return_value=opener):
+                with self.assertRaisesRegex(monitor.CheckFailure, "body_limit"):
+                    monitor.read_url(url, 2, {url}, "text/html")
+
+    def test_reader_uses_same_strict_mime_policy_as_release_verifiers(self):
+        cases = (("assets/app.js", "application/javascript", True), ("assets/app.js", "image/png", False),
+                 ("assets/app.css", "text/plain", False), ("assets/data.json", "text/html", False),
+                 ("assets/a.woff2", "application/octet-stream", True), ("assets/a.png", "text/plain", False),
+                 ("index.html", None, False))
+        for name, content_type, accepted in cases:
+            url = monitor.PUBLIC_BASE + name
+            opener, response = self.response(url)
+            del response.headers["Content-Type"]
+            if content_type is not None:
+                response.headers["Content-Type"] = content_type
+            with self.subTest(name=name, mime=content_type), patch.object(monitor, "build_opener", return_value=opener):
+                if accepted:
+                    self.assertEqual(monitor.read_url(url, 2, {url}, static.mime_type(name)), (b"ok", 200))
+                else:
+                    with self.assertRaisesRegex(monitor.CheckFailure, "unexpected_content_type"):
+                        monitor.read_url(url, 2, {url}, static.mime_type(name))
+                    response.read1.assert_not_called()
+
+    def test_redirect_and_final_url_cannot_escape_exact_static_allowlist(self):
+        url = monitor.PUBLIC_BASE + "index.html"
+        for target in ("https://example.invalid/", static.LAN_BASE + "api/orders", monitor.PUBLIC_BASE + "mugs.html"):
+            handler = monitor.RestrictedRedirect({url})
+            with self.subTest(target=target), self.assertRaisesRegex(monitor.CheckFailure, "redirect_not_allowlisted"):
+                handler.redirect_request(None, None, 302, "found", {}, target)
+            opener, _ = self.response(url, final=target)
+            with patch.object(monitor, "build_opener", return_value=opener):
+                with self.assertRaisesRegex(monitor.CheckFailure, "final_url_not_allowlisted"):
+                    monitor.read_url(url, 2, {url}, "text/html")
+
+    def test_run_request_budget_prevents_another_http_call(self):
+        url = monitor.PUBLIC_BASE + "index.html"
+        opener, _ = self.response(url)
+        token = monitor.RUN_BUDGET.set(static.Budget(max_requests=1))
+        try:
+            with patch.object(monitor, "build_opener", return_value=opener):
+                self.assertEqual(monitor.read_url(url, 2, {url}, "text/html"), (b"ok", 200))
+                with self.assertRaisesRegex(monitor.CheckFailure, "request_limit"):
+                    monitor.read_url(url, 2, {url}, "text/html")
+            opener.open.assert_called_once()
+        finally:
+            monitor.RUN_BUDGET.reset(token)
+
+    def test_allowed_redirects_also_consume_request_budget(self):
+        root, page = monitor.PUBLIC_BASE, monitor.PUBLIC_BASE + "index.html"
+        budget = static.Budget(max_requests=2)
+        budget.start_request()
+        token = monitor.RUN_BUDGET.set(budget)
+        try:
+            handler = monitor.RestrictedRedirect({root, page}, time.monotonic() + 10)
+            request = monitor.Request(root)
+            request.timeout = 10
+            following = handler.redirect_request(request, None, 302, "found", {}, page)
+            self.assertEqual(following.full_url, page)
+            self.assertEqual(budget.requests, 2)
+            with self.assertRaisesRegex(monitor.CheckFailure, "request_limit"):
+                handler.redirect_request(following, None, 302, "found", {}, root)
+        finally:
+            monitor.RUN_BUDGET.reset(token)
+
+    def test_blocked_header_read_is_bounded_before_open_returns(self):
+        # Windows certificate-store initialization is setup, not the simulated
+        # header stall. Keep a real strict context but construct it beforehand.
+        context = monitor.ssl.create_default_context()
+        self.assertEqual(context.verify_mode, monitor.ssl.CERT_REQUIRED)
+        self.assertTrue(context.check_hostname)
+        url = monitor.PUBLIC_BASE + "index.html"
+        opener, response = self.response(url)
+        entered, unblock, finished = threading.Event(), threading.Event(), threading.Event()
+        def slow_open(*args, **kwargs):
+            entered.set()
+            try:
+                unblock.wait(1)
+                return response
+            finally:
+                finished.set()
+        opener.open.side_effect = slow_open
+        token = monitor.REQUEST_TIMEOUT.set(0.05)
+        try:
+            with patch.object(monitor.ssl, "create_default_context", return_value=context), \
+                    patch.object(monitor, "build_opener", return_value=opener):
+                started = time.monotonic()
+                try:
+                    with self.assertRaisesRegex(monitor.CheckFailure, "deadline"):
+                        monitor.read_url(url, 2, {url}, "text/html")
+                    self.assertTrue(entered.is_set(), "The fixture must reach the blocked-header phase")
+                    self.assertLess(time.monotonic() - started, 0.5)
+                finally:
+                    unblock.set()
+                    if entered.is_set():
+                        self.assertTrue(finished.wait(1))
+        finally:
+            monitor.REQUEST_TIMEOUT.reset(token)
 
 
 if __name__ == "__main__":

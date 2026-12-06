@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
 """Read-only FotoMag availability check; Python standard library, no scheduler.
 
-Checks the three public pages, optional allowlisted LAN health and the optional
-existing receiver status file. It never creates orders, sends notifications,
+Checks the existing public pages, separate public/LAN Smart Order and
+confirmation pages, optional allowlisted LAN health and the optional existing
+receiver status file. Expected hashes come from the reviewed local checkout or
+an explicit private build manifest; no manifest is requested over HTTP.
+It never creates orders, sends notifications,
 starts services, executes shell commands, repairs the system or disables TLS.
 HTML checks establish availability and important controls, not complete UI
 correctness. A LAN result from the workstation is NOT evidence of external
@@ -18,6 +21,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+from contextvars import ContextVar
 import datetime as dt
 import json
 import hashlib
@@ -34,6 +38,9 @@ from html.parser import HTMLParser
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener, HTTPSHandler
+
+import static_verify as static
+import http_deadline
 
 PUBLIC_BASE = "https://screamble123h.github.io/fotomag-print-hub/"
 LAN_HEALTH = "https://fotomag-izhevsk.dynv6.net:8443/api/health"
@@ -62,6 +69,9 @@ DEPENDENCIES = {
 AUX_SCRIPTS = ("assets/order-session.js", "assets/print-options.js", "assets/client-tools.js")
 ROOT = Path(__file__).resolve().parents[1]
 VERSION = re.compile(r"v=(?:[0-9a-f]{16}|1128b)\Z")
+SMART_PAGES = (("smart_order", static.SMART_INDEX), ("smart_confirmation", static.SMART_RECEIVE))
+RUN_BUDGET = ContextVar("monitor_request_budget", default=None)
+REQUEST_TIMEOUT = ContextVar("monitor_request_timeout", default=TIMEOUT_SECONDS)
 
 
 class ConfigError(Exception):
@@ -93,9 +103,12 @@ def parse_args(argv=None):
     parser.add_argument("--receiver-status", metavar="PATH", help="Optional exact existing receiver_last_status.json path")
     parser.add_argument("--receiver-max-age-minutes", type=int, default=10, help="Receiver status freshness threshold, 1..1440; default 10")
     parser.add_argument("--force", action="store_true", help="Manual extra run even if this hour is already logged; earlier records stay intact")
+    parser.add_argument("--release-manifest", type=Path, help="Optional absolute private build manifest; defaults to the reviewed local static inventory")
     args = parser.parse_args(argv)
     if not Path(args.log_dir).is_absolute():
         raise ConfigError("log_dir_must_be_absolute")
+    if args.release_manifest is not None and not args.release_manifest.is_absolute():
+        raise ConfigError("release_manifest_must_be_absolute")
     if args.lan is not None and args.lan != LAN_HEALTH:
         raise ConfigError("lan_url_not_allowlisted")
     if args.receiver_status is not None and ntpath.normcase(ntpath.normpath(args.receiver_status)) != ntpath.normcase(RECEIVER_STATUS):
@@ -108,9 +121,15 @@ def parse_args(argv=None):
 def approved_url(url, allowed):
     try:
         parsed = urlsplit(url)
-        return (url in allowed and parsed.scheme == "https" and not parsed.username
-                and not parsed.password and (not parsed.query or VERSION.fullmatch(parsed.query)) and not parsed.fragment)
-    except ValueError:
+        base = next((entry for entry in static.BASES if url.startswith(entry)), None)
+        if (base is None or url not in allowed or parsed.scheme != "https" or parsed.username
+                or parsed.password or (parsed.query and not VERSION.fullmatch(parsed.query)) or parsed.fragment):
+            return False
+        if url == LAN_HEALTH:
+            return True
+        static.static_name(parsed.path[len(urlsplit(base).path):] or "index.html")
+        return True
+    except (ValueError, static.StaticError):
         return False
 
 
@@ -118,35 +137,87 @@ class RestrictedRedirect(HTTPRedirectHandler):
     max_redirections = 3
     max_repeats = 1
 
-    def __init__(self, allowed):
+    def __init__(self, allowed, deadline=None):
         self.allowed = allowed
+        self.deadline = deadline
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         if not approved_url(newurl, self.allowed):
             raise CheckFailure("redirect_not_allowlisted")
+        remaining = TIMEOUT_SECONDS
+        if self.deadline is not None:
+            remaining = self.deadline - time.monotonic()
+            if remaining <= 0:
+                raise CheckFailure("request_deadline_exceeded")
+        budget = RUN_BUDGET.get()
+        if budget:
+            try:
+                remaining = min(remaining, budget.start_request())
+            except static.StaticError as error:
+                raise CheckFailure(str(error)) from error
+        req.timeout = min(getattr(req, "timeout", TIMEOUT_SECONDS), remaining)
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
 def read_url(url, limit, allowed, expected_type):
     if not approved_url(url, allowed):
         raise ConfigError("request_url_not_allowlisted")
-    opener = build_opener(RestrictedRedirect(allowed), HTTPSHandler(context=ssl.create_default_context()))
-    request = Request(url, method="GET", headers={"User-Agent": "FotoMagSiteMonitor/1.0", "Accept": expected_type, "Cache-Control": "no-cache"})
-    with opener.open(request, timeout=TIMEOUT_SECONDS) as response:
+    budget = RUN_BUDGET.get()
+    try:
+        timeout = min(REQUEST_TIMEOUT.get(), budget.start_request() if budget else TIMEOUT_SECONDS)
+        if budget:
+            limit = min(limit, budget.max_bytes - budget.used)
+        if limit < 0:
+            raise CheckFailure("monitor_byte_limit")
+    except static.StaticError as error:
+        raise CheckFailure(str(error)) from error
+    try:
+        return http_deadline.within_deadline(
+            lambda guard: _read_url(url, limit, allowed, expected_type, timeout, budget, guard), timeout)
+    except http_deadline.DeadlineExceeded as error:
+        raise CheckFailure("request_deadline_exceeded") from error
+
+
+def _read_url(url, limit, allowed, expected_type, timeout, budget, guard):
+    deadline = guard.until
+    opener = build_opener(RestrictedRedirect(allowed, deadline),
+                         http_deadline.DeadlineHTTPSHandler(guard, context=ssl.create_default_context()))
+    request = Request(url, method="GET", headers={"User-Agent": "FotoMagSiteMonitor/4.3.3", "Accept": expected_type,
+                                                 "Accept-Encoding": "identity", "Cache-Control": "no-cache"})
+    with opener.open(request, timeout=timeout) as response:
         if not approved_url(response.url, allowed):
             raise CheckFailure("final_url_not_allowlisted")
         if response.status != 200:
             raise CheckFailure("http_status_" + str(response.status))
-        content_type = response.headers.get_content_type()
-        if content_type != expected_type and not (expected_type == "text/javascript" and content_type == "application/javascript"):
+        if not static.mime_matches(expected_type, response.headers.get("Content-Type")):
             raise CheckFailure("unexpected_content_type")
+        if response.headers.get("Content-Encoding", "identity").lower() != "identity":
+            raise CheckFailure("unexpected_content_encoding")
         length = response.headers.get("Content-Length")
-        if length and length.isdigit() and int(length) > limit:
+        if length is not None and (not length.isdigit() or int(length) > limit):
             raise CheckFailure("body_limit_exceeded")
-        body = response.read(limit + 1)
-        if len(body) > limit:
-            raise CheckFailure("body_limit_exceeded")
-        return body, response.status
+        body = bytearray()
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise CheckFailure("request_deadline_exceeded")
+            sock = getattr(getattr(getattr(response, "fp", None), "raw", None), "_sock", None)
+            if sock is not None:
+                sock.settimeout(remaining)
+            chunk = response.read1(min(64 * 1024, limit - len(body) + 1))
+            if not chunk:
+                break
+            body.extend(chunk)
+            if budget:
+                try:
+                    budget.consume(len(chunk))
+                except static.StaticError as error:
+                    raise CheckFailure(str(error)) from error
+            if len(body) > limit:
+                raise CheckFailure("body_limit_exceeded")
+        if time.monotonic() > deadline:
+            raise CheckFailure("request_deadline_exceeded")
+        return bytes(body), response.status
 
 
 class PageControls(HTMLParser):
@@ -213,7 +284,18 @@ def required_asset(refs, path):
     return matches[0]
 
 
-def check_page(suffix, expected_ids, script, base=PUBLIC_BASE):
+def expected_bytes(path, body, files):
+    if files is not None:
+        expected = files.get(path)
+        if expected is None:
+            raise ConfigError("resource_missing_from_expected_inventory:" + path)
+        if len(body) != expected["size"] or hashlib.sha256(body).hexdigest() != expected["sha256"]:
+            raise CheckFailure("asset_byte_hash_mismatch:" + path)
+
+
+def check_page(suffix, expected_ids, script, base=PUBLIC_BASE, files=None):
+    if base not in static.BASES:
+        raise ConfigError("site_origin_not_allowlisted")
     url = base + suffix
     allowed = {url}
     if not suffix:
@@ -236,6 +318,7 @@ def check_page(suffix, expected_ids, script, base=PUBLIC_BASE):
         if "assets/client-tools.js" in needed:
             refs.append(("sw.js", "sw.js"))
     refs.extend((required_asset(page.styles, path), path) for path in STYLES[suffix])
+    expected_bytes(suffix or "index.html", body, files)
     checked = 0
     for ref, path in refs:
         asset = base + ref
@@ -247,6 +330,7 @@ def check_page(suffix, expected_ids, script, base=PUBLIC_BASE):
             query = urlsplit(ref).query
             if query and query != "v=1128b" and query != "v=" + hashlib.sha256(content).hexdigest()[:16]:
                 raise CheckFailure("asset_content_version_mismatch")
+            expected_bytes(path, content, files)
             checked += 1
             if path in DEPENDENCIES:
                 literals = re.findall(r"""["'](assets/[A-Za-z0-9_.?=/-]+)["']""", content.decode("utf-8"))
@@ -256,6 +340,48 @@ def check_page(suffix, expected_ids, script, base=PUBLIC_BASE):
             raise CheckFailure(path + ":" + failure_reason(exc)) from exc
     return {"http_status": http_status, "bytes": len(body), "resources": checked,
             "reason": "critical_controls_and_assets_available"}
+
+
+def expected_release(manifest=None):
+    try:
+        if manifest is not None:
+            return static.load_manifest(manifest)
+        # A private manifest-backed monitor needs only the two read-only helpers;
+        # deployment code is required solely for the existing checkout fallback.
+        from lan_release import lan_index, ReleaseError
+        try:
+            return static.source_expectations(ROOT, lan_index)
+        except ReleaseError as error:
+            raise ConfigError("local_expectation_unavailable") from error
+    except (static.StaticError, OSError, ValueError) as error:
+        reason = str(error) if isinstance(error, static.StaticError) else "local_expectation_unavailable"
+        raise ConfigError(reason) from error
+
+
+def check_smart_page(page, files=None, base=PUBLIC_BASE, *, commit=None):
+    if files is None:
+        files = expected_release()["public" if base == PUBLIC_BASE else "lan"]
+
+    def fetch(url, limit, timeout):
+        path = urlsplit(url).path[len(urlsplit(base).path):]
+        token = REQUEST_TIMEOUT.set(timeout)
+        try:
+            body, status = read_url(url, limit, {url}, static.mime_type(path))
+            if status != 200:
+                raise CheckFailure("http_status_" + str(status))
+            return body
+        finally:
+            REQUEST_TIMEOUT.reset(token)
+
+    try:
+        result = static.verify_graph(base, files, static.smart_roots(page, files, commit=commit), fetch=fetch,
+                                     budget=static.Budget(max_requests=64, max_bytes=2 * 1024 * 1024, seconds=30))
+    except static.StaticConfigError as error:
+        raise ConfigError(str(error)) from error
+    except static.StaticError as error:
+        raise CheckFailure(str(error)) from error
+    return {"http_status": 200, "resources": result["resources"], "bytes": result["bytes"],
+            "expected_inventory": result["inventory_sha256"][:16], "reason": "smart_page_and_dependencies_match_release"}
 
 def check_lan():
     body, http_status = read_url(LAN_HEALTH, MAX_JSON_BYTES, {LAN_HEALTH}, "application/json")
@@ -395,10 +521,12 @@ def write_logs(directory, daily, encoded):
         raise
 
 
-def config_key(args):
+def config_key(args, expectations=None):
     selected = (args.lan, args.receiver_status, args.receiver_max_age_minutes if args.receiver_status else None)
-    recipe = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
-    return hashlib.sha256(json.dumps([recipe, selected]).encode()).hexdigest()[:20]
+    recipe = hashlib.sha256(Path(__file__).read_bytes() + Path(static.__file__).read_bytes()
+                            + Path(http_deadline.__file__).read_bytes()).hexdigest()
+    expected = [static.fingerprint(expectations[flavor]) for flavor in ("public", "lan")] if expectations else None
+    return hashlib.sha256(json.dumps([recipe, selected, expected]).encode()).hexdigest()[:20]
 
 
 def main(argv=None):
@@ -411,7 +539,8 @@ def main(argv=None):
         daily = directory / ("monitor-" + now.strftime("%Y-%m-%d") + ".jsonl")
         with log_lock(directory):
             previous = existing_hour(daily, hour_key)
-            key = config_key(args)
+            expectations = expected_release(args.release_manifest)
+            key = config_key(args, expectations)
             if previous and previous.get("config_key") == key and not args.force:
                 code = previous.get("exit_code", 2)
                 if type(code) is not int or code not in (0, 1, 2):
@@ -424,18 +553,29 @@ def main(argv=None):
                           "checked_at": now.isoformat(timespec="seconds"), "previous_status": previous.get("overall"), "exit_code": code}
                 print(compact_json(result)); return code
             checks = []
-            for name, suffix, ids, script in PAGES:
-                checks.append(run_check(name, "public_site", lambda s=suffix, i=ids, j=script: check_page(s, i, j), PUBLIC_BASE + suffix))
-            if args.lan:
-                base = LAN_HEALTH[:-len("api/health")]
-                _, suffix, ids, script = PAGES[0]
-                checks.append(run_check("lan_order_page", "LAN_from_workstation_not_external_proof",
-                                        lambda: check_page(suffix, ids, script, base), base))
-                checks.append(run_check("lan_receiver_health", "LAN_from_workstation_not_external_proof", check_lan, LAN_HEALTH))
+            token = RUN_BUDGET.set(static.Budget(max_requests=160, max_bytes=8 * 1024 * 1024, seconds=90))
+            try:
+                for name, suffix, ids, script in PAGES:
+                    checks.append(run_check(name, "public_site", lambda s=suffix, i=ids, j=script:
+                                            check_page(s, i, j, files=expectations["public"]), PUBLIC_BASE + suffix))
+                for name, page in SMART_PAGES:
+                    checks.append(run_check("public_" + name, "public_site", lambda p=page:
+                                            check_smart_page(p, expectations["public"], commit=expectations["commit"]), PUBLIC_BASE + page))
+                if args.lan:
+                    base = LAN_HEALTH[:-len("api/health")]
+                    _, suffix, ids, script = PAGES[0]
+                    checks.append(run_check("lan_order_page", "LAN_from_workstation_not_external_proof",
+                                            lambda: check_page(suffix, ids, script, base, expectations["lan"]), base))
+                    for name, page in SMART_PAGES:
+                        checks.append(run_check("lan_" + name, "LAN_from_workstation_not_external_proof", lambda p=page:
+                                                check_smart_page(p, expectations["lan"], base, commit=expectations["commit"]), base + page))
+                    checks.append(run_check("lan_receiver_health", "LAN_from_workstation_not_external_proof", check_lan, LAN_HEALTH))
+            finally:
+                RUN_BUDGET.reset(token)
             if args.receiver_status:
                 checks.append(run_check("receiver_last_run", "local_status_file", lambda: check_receiver(args.receiver_status, args.receiver_max_age_minutes)))
             code = 2 if any(c["status"] == "error" for c in checks) else 1 if any(c["status"] != "healthy" for c in checks) else 0
-            result = {"schema": 2, "config_key": key, "monitor": "FotoMag-site-and-receiver", "checked_at": now.isoformat(timespec="seconds"),
+            result = {"schema": 2, "config_key": key, "monitor": "FotoMag-site-and-receiver", "expected_commit": expectations["commit"], "checked_at": now.isoformat(timespec="seconds"),
                       "timezone": TZ_NAME, "timezone_source": clock_source, "hour_key": hour_key, "forced": args.force,
                       "overall": {0: "healthy", 1: "unhealthy", 2: "error"}[code], "exit_code": code, "checks": checks}
             encoded = compact_json(result)

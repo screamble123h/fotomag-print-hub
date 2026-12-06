@@ -1,0 +1,339 @@
+"""Capture comparable real FotoMag 4.3 / 4.3.1 screens without network orders.
+
+Run only against the existing approved baseline and candidate directories.
+All HTTP is served from those directories through the existing Audit harness.
+One installed headless Chrome is used, with fresh contexts for each route.
+No live API, message, receipt, upload or production configuration is created.
+"""
+import argparse
+import hashlib
+import importlib.util
+import json
+import os
+import shutil
+import subprocess
+import sys
+from contextlib import contextmanager
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from playwright.sync_api import expect, sync_playwright
+
+WIDTH, HEIGHT = 390, 844
+BASELINE_COMMIT = "831a0cc16ae3611349d44f9b54ffed87d3bc38d3"
+OLD_SCREENS = (
+    "01-home.jpg", "02-id.jpg", "03-photo.jpg", "04-documents.jpg", "05-gifts.jpg", "06-mugs.jpg",
+    "07-smart-services.jpg", "08-smart-files.jpg", "09-smart-parameters.jpg", "10-smart-cart.jpg",
+    "11-smart-review.jpg", "12-smart-send.jpg", "13-confirm.jpg", "14-lan-upload.jpg", "15-smart-mugs.jpg",
+    "16-manual.jpg", "smart-id.jpg", "smart-documents.jpg", "smart-gifts.jpg", "01-home-settled.jpg",
+    "07-smart-services-settled.jpg", "smart-id-settled.jpg", "15-smart-mugs-settled.jpg",
+)
+SCREENS = {
+    "01-service-selection": "Выбор услуги: верхняя часть Smart Order",
+    "02-id-format": "Фото на документы после входа из выбранного 40×60 мм",
+    "03-mug-catalog": "Новая кружка: исходное состояние каталога",
+    "04-service-cards": "Полная внутренняя витрина восьми услуг",
+    "05-photo-parameters": "Параметры фотопечати",
+    "06-mixed-cart": "Корзина: 700 + 650 + 450 = 1800 ₽",
+    "07-order-review": "Проверка заказа перед выбором способа передачи",
+}
+
+
+def sha(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def now_local():
+    try:
+        zone = ZoneInfo("Europe/Samara")
+    except ZoneInfoNotFoundError:
+        zone = timezone(timedelta(hours=4))
+    return datetime.now(zone).isoformat()
+
+
+def git_info(root):
+    def run(*args):
+        return subprocess.check_output(["git", "-C", str(root), *args], text=True, timeout=15, stderr=subprocess.DEVNULL).strip()
+    inventory = root / "scripts/public_release_files.txt"
+    names = [name.strip() for name in inventory.read_text(encoding="utf-8").splitlines()
+             if name.strip() and not name.lstrip().startswith("#")]
+    # git archive baselines intentionally have no .git directory.
+    try:
+        commit, branch, dirty = run("rev-parse", "HEAD"), run("branch", "--show-current"), bool(run("status", "--porcelain"))
+    except subprocess.CalledProcessError:
+        commit, branch, dirty = None, None, None
+    return {"directory": str(root), "head": commit, "branch": branch, "working_tree_dirty": dirty,
+            "source_sha256": {name: sha(root / name) for name in sorted(set(names))}}
+
+
+def import_harness(candidate):
+    script = candidate / "scripts/test_smart_order_431.py"
+    spec = importlib.util.spec_from_file_location("fotomag431_audit", script)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def classes(module):
+    class Demo(module.Audit):
+        def __init__(self, browser, root, output, label):
+            super().__init__(browser, root, output)
+            self.label = label
+            self.action_routes, self.captures, self.observations = {}, [], {}
+
+        @contextmanager
+        def session(self, width=WIDTH):
+            context = self.browser.new_context(viewport={"width": width, "height": HEIGHT}, device_scale_factor=1,
+                                               locale="ru-RU", timezone_id="Europe/Samara",
+                                               reduced_motion="reduce", service_workers="block")
+            context.route("**/*", self.serve)
+            context.on("page", lambda page: page.on("pageerror", lambda error: self.errors.append(str(error))))
+            page = context.new_page()
+            try:
+                yield context, page
+            finally:
+                context.close()
+
+        def step(self, page, route_name, label, selector, value=None, kind="click"):
+            if kind == "click":
+                page.locator(selector).click()
+            elif kind == "fill":
+                page.locator(selector).fill(str(value))
+            elif kind == "files":
+                if value == "pdf":
+                    self.add_file(page, "FM_TEST_NE_PRINT_431.pdf", module.PDF, "application/pdf")
+                else:
+                    self.add_file(page)
+            elif kind == "blur":
+                page.locator(selector).press("Tab")
+            else:
+                raise ValueError("Unsupported action")
+            # Blur/scroll/wait are harness navigation, not a counted user decision.
+            if kind != "blur":
+                self.action_routes.setdefault(route_name, []).append({"number": len(self.action_routes.get(route_name, [])) + 1,
+                                                                      "action": label, "kind": kind, "selector": selector})
+
+        def screenshot(self, page, name, full=False, png=False, top=True):
+            if top:
+                page.evaluate("() => window.scrollTo(0,0)")
+            page.evaluate("() => document.fonts.ready")
+            if full:
+                # Trigger lazy images in the actual page, sequentially and bounded.
+                height = page.evaluate("() => document.documentElement.scrollHeight")
+                assert height < 18000, "Unexpectedly large demonstration page"
+                for y in range(0, height, 600):
+                    page.evaluate("y => window.scrollTo(0,y)", y)
+                    page.wait_for_function("() => Array.from(document.images).filter(i=>{const r=i.getBoundingClientRect();return r.top<innerHeight&&r.bottom>0}).every(i=>i.complete&&i.naturalWidth>0)")
+                page.evaluate("() => window.scrollTo(0,0)")
+            page.wait_for_function("() => Array.from(document.images).filter(i=>{const r=i.getBoundingClientRect();return r.top<innerHeight&&r.bottom>0}).every(i=>i.complete&&i.naturalWidth>0)")
+            extension = ".png" if png else ".jpg"
+            file = self.output / (name + extension)
+            if png:
+                page.screenshot(path=str(file), type="png", full_page=full, animations="disabled")
+            else:
+                page.screenshot(path=str(file), type="jpeg", quality=88, full_page=full, animations="disabled")
+            row = {"name": name, "title": SCREENS.get(name, name), "file": str(file), "sha256": sha(file),
+                   "viewport": {"width": WIDTH, "height": HEIGHT}, "full_page": full,
+                   "url": page.url, "horizontal_overflow": page.evaluate("() => document.documentElement.scrollWidth > innerWidth+1")}
+            if page.locator("#pro-main").count():
+                row["step"] = page.evaluate("() => window.FMProState?.read().step")
+            self.captures.append(row)
+            print(json.dumps({"capture": self.label + "/" + name, "bytes": file.stat().st_size}, ensure_ascii=True), flush=True)
+
+        def home_and_services(self):
+            with self.session() as (_, page):
+                page.goto(module.PUBLIC, wait_until="load")
+                self.screenshot(page, "00-home-protected", full=True, png=True)
+                self.open(page)
+                self.screenshot(page, "01-service-selection")
+                self.screenshot(page, "04-service-cards", full=True)
+
+        def id_route(self):
+            route = "id-40x60-to-send"
+            with self.session() as (_, page):
+                page.goto(module.PUBLIC, wait_until="load")
+                self.step(page, route, "Открыть фото на документы", "#quick-id-photo")
+                self.step(page, route, "Выбрать 40×60 мм", '[data-format="4x6"]')
+                self.step(page, route, "Открыть Smart Order", '#sheet-body a[href*="assets/smart-order/index.html"]')
+                page.wait_for_function("() => Boolean(window.FMProState)")
+                repeated_service = self.state(page)["step"] == 0
+                if repeated_service:
+                    self.step(page, route, "Повторно выбрать фото на документы", '[data-service="id"]')
+                self.step(page, route, "Выбрать нейтральный исходник", "#pro-files", kind="files")
+                self.step(page, route, "Открыть параметры", '[data-action="params"]')
+                observed = page.locator('[data-set="idFormat"][aria-pressed="true"]').get_attribute("data-value")
+                self.observations["id_entry"] = {"requested_format": "4x6", "observed_format_before_correction": observed,
+                                                  "service_reselected": repeated_service}
+                # Capture the actual observed behavior before any corrective action.
+                self.screenshot(page, "02-id-format")
+                if observed != "4x6":
+                    self.step(page, route, "Повторно восстановить выбранные 40×60 мм", '[data-set="idFormat"][data-value="4x6"]')
+                self.step(page, route, "Добавить комплект в корзину", '[data-action="saveRow"]')
+                assert self.state(page)["cart"][0]["cfg"]["idFormat"] == "4x6"
+                self.step(page, route, "Проверить заказ", '[data-action="review"]')
+                self.screenshot(page, "07-order-review", full=True)
+                self.step(page, route, "Выбрать способ передачи", '[data-action="send"]')
+                self.screenshot(page, "08-transfer-not-submitted", full=True)
+                self.observations["id_entry"]["final_amount"] = self.state(page)["total"]["known"]
+                assert self.state(page)["total"]["known"] == 450
+                # Deliberately stop before transfer, receiver or any API.
+
+        def service_entry_actions(self):
+            for button, service in (("#quick-print-photo", "photos"), ("#quick-documents", "documents")):
+                route = service + "-entry-to-send"
+                with self.session() as (_, page):
+                    page.goto(module.PUBLIC, wait_until="load")
+                    self.step(page, route, "Открыть раздел услуги", button)
+                    self.step(page, route, "Открыть Smart Order", '#sheet-body a[href*="assets/smart-order/index.html"]')
+                    page.wait_for_function("() => Boolean(window.FMProState)")
+                    if self.state(page)["step"] == 0:
+                        self.step(page, route, "Повторно выбрать услугу", '[data-service="' + service + '"]')
+                    self.step(page, route, "Выбрать нейтральный исходник", "#pro-files", "pdf" if service == "documents" else None, "files")
+                    self.step(page, route, "Открыть параметры", '[data-action="params"]')
+                    self.step(page, route, "Добавить в корзину", '[data-action="saveRow"]')
+                    assert self.state(page)["cart"][0]["service"] == service
+                    self.step(page, route, "Проверить заказ", '[data-action="review"]')
+                    self.step(page, route, "Выбрать способ передачи", '[data-action="send"]')
+
+        def mugs_route(self):
+            with self.session() as (_, page):
+                self.open(page)
+                page.locator('[data-service="mugs"]').click()
+                self.click(page, "params")
+                selected = page.locator('[data-set="sku"].selected')
+                self.observations["new_mug"] = {"selected_skus": selected.evaluate_all("els=>els.map(e=>e.dataset.value)"),
+                                                "save_enabled": page.locator('[data-action="saveRow"]').is_enabled(),
+                                                "visible_models": page.locator('[data-set="sku"]').count(),
+                                                "has_more_button": page.locator('[data-action="showMoreMugs"]').count() > 0}
+                self.screenshot(page, "03-mug-catalog")
+                page.locator("#mug-search").fill("10335")
+                page.locator("#mug-search").press("Tab")
+                page.locator('[data-set="sku"][data-value="10335"]').click()
+                expect(page.locator(".mugchosen img")).to_have_attribute("src", __import__("re").compile(r"/10335\.webp$"))
+                self.screenshot(page, "03b-mug-explicit-selection")
+
+        def photo_and_cart(self):
+            route = "mixed-cart-demonstration"
+            with self.session() as (_, page):
+                self.open(page)
+                self.step(page, route, "Выбрать фотопечать", '[data-service="photos"]')
+                self.step(page, route, "Выбрать нейтральный исходник", "#pro-files", kind="files")
+                self.step(page, route, "Открыть параметры", '[data-action="params"]')
+                self.step(page, route, "Выбрать матовую бумагу", '[data-set="paper"][data-value="Матовая"]')
+                self.step(page, route, "Указать 20 отпечатков", '[data-config="copies"]', 20, "fill")
+                # Explicit blur keeps the two versions comparable; the separate
+                # number-blur regression tests one-click behavior without this aid.
+                self.step(page, route, "Зафиксировать ввод", '[data-config="copies"]', kind="blur")
+                self.screenshot(page, "05-photo-parameters", full=True)
+                self.step(page, route, "Добавить фотопечать", '[data-action="saveRow"]')
+                assert self.state(page)["total"]["known"] == 700
+                self.step(page, route, "Добавить ещё услугу", '[data-action="new"]')
+                self.step(page, route, "Выбрать кружки", '[data-service="mugs"]')
+                self.step(page, route, "Открыть каталог", '[data-action="params"]')
+                self.step(page, route, "Явно выбрать классическую белую кружку", '[data-set="sku"][data-value="classic"]')
+                self.step(page, route, "Добавить кружку", '[data-action="saveRow"]')
+                self.step(page, route, "Добавить ещё услугу", '[data-action="new"]')
+                self.step(page, route, "Выбрать фото на документы", '[data-service="id"]')
+                self.step(page, route, "Выбрать нейтральный исходник", "#pro-files", kind="files")
+                self.step(page, route, "Открыть параметры", '[data-action="params"]')
+                self.step(page, route, "Добавить комплект", '[data-action="saveRow"]')
+                state = self.state(page)
+                assert len(state["cart"]) == 3 and state["total"]["known"] == 1800 and not state["total"]["unknown"]
+                self.observations["mixed_cart"] = state
+                self.screenshot(page, "06-mixed-cart", full=True)
+
+        def run(self):
+            initial_source = git_info(self.root)
+            self.home_and_services()
+            self.id_route()
+            self.service_entry_actions()
+            self.mugs_route()
+            self.photo_and_cart()
+            assert not self.errors, self.errors
+            assert not self.blocked, self.blocked
+            assert not any("/api/" in r["url"] for r in self.requests), "No receiver API should be requested during demonstration"
+            final_source = git_info(self.root)
+            assert initial_source["source_sha256"] == final_source["source_sha256"], "Source files changed during screenshot capture"
+            return {"status": "PASS", "source": final_source, "source_unchanged_during_capture": True, "captures": self.captures,
+                    "action_routes": self.action_routes, "observations": self.observations,
+                    "javascript_errors": self.errors, "blocked_requests": self.blocked,
+                    "request_count": len(self.requests)}
+
+    return Demo
+
+
+def compare_home(before, after):
+    equal = before.read_bytes() == after.read_bytes()
+    return {"status": "IDENTICAL" if equal else "PNG_BYTES_DIFFER_MANUAL_REVIEW_REQUIRED",
+            "exact_png_bytes_equal": equal, "before_sha256": sha(before), "after_sha256": sha(after),
+            "interpretation": "Equal PNG bytes prove the same rendered pixels. Different PNG bytes require visual review and do not by themselves establish which pixels changed."}
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--baseline", type=Path, required=True)
+    parser.add_argument("--candidate", type=Path, required=True)
+    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--browser-executable", type=Path, default=None)
+    parser.add_argument("--archive", type=Path, default=None, help="Optional existing directory containing the prior 23 audit screenshots")
+    parser.add_argument("--baseline-commit", default=BASELINE_COMMIT, help="Provenance label for an exported baseline; verify the archive commit externally")
+    args = parser.parse_args()
+    baseline, candidate, output = args.baseline.resolve(), args.candidate.resolve(), args.output.resolve()
+    assert baseline != candidate, "Compare two distinct source directories"
+    assert not output.is_relative_to(baseline) and not output.is_relative_to(candidate), "Keep evidence outside both repositories"
+    executable = str(args.browser_executable) if args.browser_executable else shutil.which("google-chrome") or shutil.which("chromium") or shutil.which("chrome")
+    assert executable and Path(executable).is_file(), "Use an existing approved browser; installation is outside this script"
+    output.mkdir(parents=True, exist_ok=True)
+    assert not (output / "DEMONSTRATION431.json").exists(), "Choose a new output directory to preserve previous evidence"
+    if os.name == "nt":
+        import ctypes
+        ctypes.windll.kernel32.SetPriorityClass(ctypes.windll.kernel32.GetCurrentProcess(), 0x4000)
+    module = import_harness(candidate)
+    Demo = classes(module)
+    report = {"status": "RUNNING", "time": now_local(),
+              "viewport": {"width": WIDTH, "height": HEIGHT}, "scope": "Real screenshots of local source rendered in one headless browser with intercepted HTTP. No live API, publication, physical phone, delivery or employee confirmation.",
+              "method": "Actions count semantic clicks, one file-set selection and each field fill. Waiting, scrolling, focus/blur and screenshots are excluded. OS file-picker clicks, typing speed and time-to-complete are not measured. The ID comparison starts on the homepage and ends on the transfer-choice screen with the same correct 40x60/4/450 order; the old-format corrective action is counted.",
+              "required_screens": SCREENS,
+              "baseline_commit_label": args.baseline_commit,
+              "legacy_audit": {"directory": str(args.archive), "files": [{"name": name, "exists": (args.archive / name).is_file(),
+                              "sha256": sha(args.archive / name) if (args.archive / name).is_file() else None} for name in OLD_SCREENS]} if args.archive else None}
+    try:
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch(executable_path=executable, headless=True, args=["--disable-background-networking", "--host-resolver-rules=MAP screamble123h.github.io ~NOTFOUND, MAP fotomag-izhevsk.dynv6.net ~NOTFOUND"])
+            try:
+                for label, root in (("before", baseline), ("after", candidate)):
+                    folder = output / label
+                    folder.mkdir(exist_ok=False)
+                    demo = Demo(browser, root, folder, label)
+                    report[label] = demo.run()
+                    (output / "DEMONSTRATION431.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+            finally:
+                browser.close()
+        report["homepage_pixel_comparison"] = compare_home(output / "before/00-home-protected.png", output / "after/00-home-protected.png")
+        old_count = len(report["before"]["action_routes"]["id-40x60-to-send"])
+        new_count = len(report["after"]["action_routes"]["id-40x60-to-send"])
+        report["measured_actions"] = {"route": "id-40x60-to-send", "before": old_count, "after": new_count, "saved": old_count - new_count}
+        report["other_measured_actions"] = [{"route": route,
+            "before": len(report["before"]["action_routes"][route]),
+            "after": len(report["after"]["action_routes"][route]),
+            "saved": len(report["before"]["action_routes"][route]) - len(report["after"]["action_routes"][route])}
+            for route in ("photos-entry-to-send", "documents-entry-to-send")]
+        report["status"] = "PASS" if report["homepage_pixel_comparison"]["status"] == "IDENTICAL" else "FAIL"
+        if report["status"] == "FAIL":
+            report["failure"] = "The protected homepage PNG files differ. Inspect the captured images; pixel identity is not confirmed."
+    except Exception as error:
+        report["status"] = "FAIL"
+        report["failure"] = str(error)
+        raise
+    finally:
+        (output / "DEMONSTRATION431.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+    print(json.dumps({"status": report["status"], "report": str(output / "DEMONSTRATION431.json"),
+                      "homepage": report["homepage_pixel_comparison"], "actions": report["measured_actions"]}, ensure_ascii=True), flush=True)
+    if report["status"] != "PASS":
+        raise SystemExit(1)
+
+
+if __name__ == "__main__":
+    main()

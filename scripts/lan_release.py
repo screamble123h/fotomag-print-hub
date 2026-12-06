@@ -25,12 +25,15 @@ import ssl
 import subprocess
 import sys
 import tempfile
+import time
 from datetime import datetime, timedelta, timezone
 from urllib.parse import quote, urlsplit
 from uuid import uuid4
 
 from consent_revision import check_consent
 from release_assets import update as stale_assets
+from static_verify import Budget, StaticError, SMART_REQUIRED, smart_roots, static_name, verify_graph, mime_type, mime_matches
+from http_deadline import DeadlineExceeded, within_deadline
 
 SOURCE = Path(r"D:\FotoMag_Site_Orders")
 MOUNT = Path(r"D:\FotoMag_MVP_20261125\site_v1\site")
@@ -307,13 +310,14 @@ def set_phase(control: Path, phase: str, **values) -> None:
 def prepare(commit: str, control: Path, release: Path) -> dict:
     if control.exists() or release.exists():
         raise ReleaseError("This commit already has a release or control record; inspect it instead of preparing again.")
-    control.mkdir()
-    set_phase(control, "preparing", commit=commit)
+    # Read-only preflight must not consume this commit's one-shot receipt.
     names = source_files(commit)
     original = LIVE_CONFIG.read_bytes()
     previous_root = static_root(original)
     previous_path = static_path(previous_root)
     candidate = candidate_config(original, names, commit)
+    control.mkdir()
+    set_phase(control, "preparing", commit=commit)
     backup = control / "backup"
     backup.mkdir()
     (backup / "Caddyfile").write_bytes(original)
@@ -478,18 +482,37 @@ def activate(commit: str, control: Path, release: Path) -> dict:
     return {"status": "activated_not_yet_https_verified", "commit": commit, "control": str(control)}
 
 
-def get_https(path: str, remaining: int) -> tuple[bytes, int]:
-    connection = http.client.HTTPSConnection(HOST, PORT, timeout=15, context=ssl.create_default_context())
+def get_https(path: str, remaining: int, timeout: float = 15) -> tuple[bytes, int]:
+    try:
+        return within_deadline(lambda deadline: _get_https(path, remaining, timeout, deadline), min(15, timeout))
+    except DeadlineExceeded as error:
+        raise ReleaseError("HTTPS verification request deadline exceeded.") from error
+
+
+def _get_https(path: str, remaining: int, timeout: float, guard) -> tuple[bytes, int]:
+    timeout = min(15, timeout)
+    if timeout <= 0 or remaining < 0:
+        raise ReleaseError("HTTPS verification budget is exhausted.")
+    deadline = guard.until
+    connection = guard.connection(HOST, PORT, timeout=timeout, context=ssl.create_default_context())
     try:
         parts = urlsplit(path)
         if (parts.scheme or parts.netloc or parts.fragment or not parts.path.startswith("/")
                 or (parts.query and not re.fullmatch(r"v=(?:1128b|[0-9a-f]{16})", parts.query))):
             raise ReleaseError("Unexpected HTTPS verification path.")
+        if parts.path not in ("/", "/api/health"):
+            try:
+                static_name(parts.path[1:])
+            except StaticError as error:
+                raise ReleaseError("Unexpected HTTPS verification static path.") from error
         url = quote(parts.path, safe="/._-~") + ("?" + parts.query if parts.query else "")
         connection.request("GET", url, headers={"Accept-Encoding": "identity", "Cache-Control": "no-cache"})
         response = connection.getresponse()
         if response.status != 200:
             raise ReleaseError(f"HTTPS GET {path}: HTTP {response.status}; redirects are not followed.")
+        expected_type = "application/json" if parts.path == "/api/health" else mime_type(parts.path[1:] or "index.html")
+        if not mime_matches(expected_type, response.getheader("Content-Type")):
+            raise ReleaseError(f"HTTPS GET {path}: unexpected Content-Type.")
         if response.getheader("Content-Encoding", "identity").lower() != "identity":
             raise ReleaseError("Unexpected response compression prevents exact byte verification.")
         declared = response.getheader("Content-Length")
@@ -497,12 +520,20 @@ def get_https(path: str, remaining: int) -> tuple[bytes, int]:
             raise ReleaseError("HTTPS response exceeds verification byte budget.")
         content = bytearray()
         while True:
-            chunk = response.read(min(64 * 1024, remaining - len(content) + 1))
+            seconds = deadline - time.monotonic()
+            if seconds <= 0:
+                raise ReleaseError("HTTPS verification request deadline exceeded.")
+            sock = connection.sock or getattr(getattr(getattr(response, "fp", None), "raw", None), "_sock", None)
+            if sock is not None:
+                sock.settimeout(seconds)
+            chunk = response.read1(min(64 * 1024, remaining - len(content) + 1))
             if not chunk:
                 break
             content.extend(chunk)
             if len(content) > remaining:
                 raise ReleaseError("HTTPS verification exceeded 32 MiB total.")
+        if time.monotonic() > deadline:
+            raise ReleaseError("HTTPS verification request deadline exceeded.")
         return bytes(content), len(content)
     finally:
         connection.close()
@@ -524,36 +555,38 @@ def verify(commit: str, control: Path, release: Path) -> dict:
                          "assets/pwa-180.png", "assets/pwa-192.png", "assets/pwa-512.png"])
     if "assets/print-options.js" in manifest["files"]:
         critical.append("assets/print-options.js")
-    if any(name not in manifest["files"] for name in critical):
-        raise ReleaseError("A required critical static resource is absent from the release manifest.")
     checked, used = [], 0
+    budget = Budget(max_requests=450, max_bytes=MAX_VERIFY, seconds=120)
     try:
-        routes = [("/", "index.html"), *(("/" + n, n) for n in critical)]
-        for entry in critical:
-            if entry.endswith((".html", ".js")):
-                markup = (release / entry).read_text(encoding="utf-8")
-                for name, version in re.findall(r"""["'](assets/[A-Za-z0-9_./-]+\.(?:css|js|json))\?v=(1128b|[0-9a-f]{16})["']""", markup):
-                    if name not in manifest["files"]:
-                        raise ReleaseError("Referenced resource missing from release manifest.")
-                    routes.append(("/" + name + "?v=" + version, name))
-        for path, name in dict.fromkeys(routes):
-            content, size = get_https(path, MAX_VERIFY - used)
-            used += size
-            expected = manifest["files"][name]
-            if size != expected["size"] or digest(content) != expected["sha256"]:
-                raise ReleaseError(f"HTTPS byte/hash mismatch for {path}.")
-            checked.append({"path": path, "size": size, "sha256": digest(content)})
-        content, size = get_https("/api/health", min(64 * 1024, MAX_VERIFY - used))
-        used += size
+        if any(name not in manifest["files"] for name in critical):
+            raise ReleaseError("A required critical static resource is absent from the release manifest.")
+        for page in SMART_REQUIRED:
+            smart_roots(page, manifest["files"], commit=manifest["commit"])
+
+        def fetch(url, limit, timeout):
+            content, _ = get_https(url[len(ORIGIN):], limit, timeout)
+            return content
+
+        # Check the complete prepared static inventory and actual versioned
+        # dependency URLs, including nested Smart Order/confirmation pages.
+        # The private deployment manifest and Caddyfiles are never HTTP roots.
+        verify_graph(ORIGIN + "/", manifest["files"], sorted(manifest["files"]),
+                     fetch=fetch, budget=budget, check_root_alias=True, checked=checked)
+        content, size = get_https("/api/health", min(64 * 1024, MAX_VERIFY - budget.used), budget.start_request())
+        budget.consume(size)
+        used = budget.used
         health = json.loads(content)
         if not isinstance(health, dict) or health.get("accepting_uploads") is not True:
             raise ReleaseError("Health did not confirm accepting_uploads=true.")
         if file_digest(LIVE_CONFIG) != manifest["candidate_config_sha256"]:
             raise ReleaseError("Configuration changed during HTTPS verification.")
     except Exception as exc:
+        used = budget.used
         write_json(control / "verification.json", {"commit": commit, "time": now(), "status": "failed",
                                                   "checked": checked, "bytes": used, "error_type": type(exc).__name__})
         set_phase(control, "verification_failed", https_verified=False)
+        if isinstance(exc, StaticError):
+            raise ReleaseError(str(exc)) from exc
         raise
     write_json(control / "verification.json", {"commit": commit, "time": now(), "status": "passed",
                                               "checked": checked, "bytes": used, "health_http": 200,

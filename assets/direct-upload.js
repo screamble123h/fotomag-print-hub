@@ -63,7 +63,7 @@ field('files').required = !state.files.length;
 const bar = field('progress');
 bar.hidden = state.progress === null; bar.value = state.progress || 0;
 field('availability').textContent = state.availability;
-field('recheck').textContent = endpoint ? 'Проверить соединение' : 'Открыть форму в AGFA';
+field('recheck').textContent = endpoint ? 'Проверить соединение' : field('local-box')?.hidden===false ? 'Открыть AGFA — параметры укажу заново' : 'Открыть форму в AGFA';
 }
 function updateFiles() {
 if (!state.view) return;
@@ -351,12 +351,18 @@ try {
 snapshot(); const url = new URL(button.dataset.formUrl || '');
 if (url.protocol !== 'https:' || url.host !== 'fotomag-izhevsk.dynv6.net:8443' || url.pathname !== '/' || url.username || url.password || url.search || url.hash !== '#send-files') throw new Error('Unexpected destination');
 if (['photos','documents','id450'].includes(state.fields?.kind)) url.searchParams.set('kind', state.fields.kind);
-if (Object.hasOwn(ID_FORMATS, state.fields?.format)) url.searchParams.set('format', state.fields.format);
+if (state.fields?.kind==='id450' && Object.hasOwn(ID_FORMATS, state.fields.format)) url.searchParams.set('format', state.fields.format);
+const detail=options?.read(state.fields.kind),box=field('local-box'),copy=field('local-settings');
+if(!detail||detail.error){status(detail?.error||'Настройки не загрузились. Обновите страницу.',true);return}
+const text=[state.fields.kind==='id450'?idHeading(state.fields.format):state.fields.kind==='photos'?'Фотопечать':'Печать документов',detail.summary,state.fields.comment].filter(Boolean).join('\n');
+if(box.hidden||copy.value!==text){copy.value=text;box.hidden=false;controls();copy.focus();copy.select();return}
 window.open(url.href, '_blank', 'noopener,noreferrer');
 status('Выберите файлы в форме AGFA, в этой вкладке они не отправлены.');
 } catch (_) { status('Не удалось открыть форму FotoMag.', true); }
 }
+async function copyLocal(){const box=field('local-settings');box.focus();box.select();try{await navigator.clipboard.writeText(box.value);status('Настройки скопированы. Укажите их в AGFA.')}catch(_){status('Текст выделен. Скопируйте настройки вручную.')}}
 document.addEventListener('click', event => {
+if(event.target.id==='upload-local-copy'){void copyLocal();return}
 const remove = event.target.closest('[data-remove-upload]');
 if (remove && remove.closest('#direct-upload-form') && !locked()) {
 const index = Number(remove.dataset.removeUpload);
@@ -385,6 +391,7 @@ state.files.push(...event.target.files);
 updateFiles();
 }
 state.dirty = true; snapshot(); saveDraft();
+if(field('local-box'))field('local-box').hidden=true;
 if (event.target.id === 'upload-format' || event.target.id === 'upload-kind') { rememberChoice(); updateKindChoices(); }
 if (event.target.id === 'upload-kind' || event.target.id === 'upload-format' || /^print-photos-(format|framing)$/.test(event.target.id)) refreshPreviews();
 controls();

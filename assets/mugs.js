@@ -1,23 +1,14 @@
 (() => {
 'use strict';
 const PAGE=8;
-const itemKey=p=>p.sku||'classic';
-const quantity=value=>Math.min(100,Math.max(1,Math.trunc(Number(value))||1));
+const products=typeof module==='object'&&module.exports&&typeof document==='undefined'?require('./mug-product.js'):window.FMMugProduct;
+const {itemKey,productColor:color,searchText,matchesProduct,productURL}=products;
+const quantity=value=>['number','string'].includes(typeof value)&&/^[1-9]\d{0,2}$/.test(String(value))&&Number(value)<=100?Number(value):null;
+const rawQty=value=>String(value??'');
 const getGroup=name=>{const n=name.toLowerCase();if(n.includes('хамелеон'))return 'Хамелеоны';if(n.includes('термо'))return 'Термокружки';if(n.includes('молочник'))return 'Молочники';if(n.includes('ложк'))return 'С ложкой';if(n.includes('конус')||n.includes('латте'))return 'Конусные';if(n.includes('ручк'))return 'Особые ручки';if(n.includes('stackable')||n.includes('классическая')||n.includes('цветные'))return 'Классические и цветные';return 'Другие серии';};
 const retail=p=>typeof p?.price==='number'?p.price.toLocaleString('ru-RU')+' ₽':'Цену уточним';
-const color=p=>{if(!p.sku)return 'белая';const m=p.name.toLowerCase().match(/белая\s*[/]\s*(белая|голубая|красная|розовая|черная|чёрная|желтая|жёлтая|зелёная|зеленая)/i);return m?'белая / '+m[1]:(p.color||'Цвет уточняется');};
-function searchText(value) {
- return String(value ?? '').toLowerCase().replaceAll('ё', 'е').trim().replace(/\s+/g, ' ');
-}
-function matchesProduct(product, query) {
- const fields = [product.name, product.sku, product.series, product.color];
- const terms = searchText(query).split(' ');
- const haystack = fields.map(searchText).join(' ');
- return terms.every(term => haystack.includes(term));
-}
-function productURL(p,base){const url=new URL('mugs.html',base);url.search='';url.hash='';url.searchParams.set('sku',itemKey(p));return url.href;}
 function orderText(p,qty,note,base){
- if(!p)return '';
+ if(!p||quantity(qty)===null)return '';
  const lines=['Здравствуйте! Хочу заказать кружку с фотографией в FotoMag.','Серия: '+p.series,'Товар: '+p.name,'Цвет / вариант: '+color(p),'Артикул: '+(p.sku||'для классической белой уточняется'),'Количество: '+quantity(qty)+' шт.'];
  lines.push(typeof p.price==='number'?'Розничная цена за штуку: '+p.price+' ₽':'Стоимость уточним перед изготовлением.');
  if(typeof p.price==='number')lines.push('Всего: '+(quantity(qty)*p.price).toLocaleString('ru-RU')+' ₽');
@@ -46,7 +37,7 @@ function readDraft(){
 }
 let savedDraft=readDraft();
 const drafts=new Map();
-if(savedDraft?.sku)drafts.set(savedDraft.sku,{qty:quantity(savedDraft.qty),note:String(savedDraft.note||'').slice(0,350)});
+if(savedDraft?.sku)drafts.set(savedDraft.sku,{qty:rawQty(savedDraft.qty),note:String(savedDraft.note||'').slice(0,350)});
 function saveDraft(){
  if(!getItem())return;
  const {sku,qty,note,series,step,mode,channel}=state;
@@ -101,12 +92,12 @@ function renderSend(){
  steps.page.textContent='Личное обращение или бот';
  const active=channels[state.mode];
  root.innerHTML='<div class="summary">'+(p.image?'<img loading="lazy" src="'+esc(p.image)+'" alt="">':'<span class="image-pending">☕</span>')+'<div><strong>'+esc(p.name)+'</strong><small>'+(p.sku?'Артикул '+esc(p.sku):'Белая классическая')+' · '+esc(color(p))+' · '+esc(retail(p))+'</small></div></div>'+
- '<label class="request-label" for="quantity">Количество, шт.</label><input class="request-control" id="quantity" type="number" inputmode="numeric" min="1" max="100" step="1" value="'+state.qty+'">'+
+ '<label class="request-label" for="quantity">Количество, шт.</label><input class="request-control" id="quantity" type="number" inputmode="numeric" min="1" max="100" step="1" value="'+esc(state.qty)+'" aria-invalid="'+(quantity(state.qty)===null)+'" aria-describedby="quantityError"><p class="quantity-error" id="quantityError" role="status" '+(quantity(state.qty)===null?'':'hidden')+'>Введите целое число от 1 до 100.</p>'+
  '<label class="request-label" for="comment">Пожелания</label><textarea class="request-control" id="comment" rows="2" maxlength="350" placeholder="Печать фото, подарок…">'+esc(state.note)+'</textarea>'+
  '<p class="request-label">Способ заказа</p><div class="mode-tabs" role="group" aria-label="Способ заказа"><button type="button" data-mode="direct" aria-pressed="'+(state.mode==='direct')+'" class="'+(state.mode==='direct'?'active':'')+'">Лично сотруднику</button><button type="button" data-mode="bots" aria-pressed="'+(state.mode==='bots')+'" class="'+(state.mode==='bots'?'active':'')+'">Через бота</button></div>'+
  '<div class="channels" role="group" aria-label="Канал связи">'+active.map(c=>'<button type="button" class="channel '+esc(c[0])+'" data-channel="'+esc(c[0])+'" aria-pressed="'+(state.channel===c[0])+'">'+esc(c[1])+'</button>').join('')+'</div>'+
  '<label class="request-label" for="requestText">Текст запроса</label><textarea class="request-control" id="requestText" readonly rows="8">'+esc(compose())+'</textarea>'+
- '<button type="button" class="copy" data-copy>📋 Скопировать текст заказа</button><p id="sendStatus" class="status" role="status" aria-live="polite"></p><a id="manualChannel" class="copy" hidden target="_blank" rel="noopener noreferrer">Открыть выбранный чат</a>'+
+ '<button type="button" class="copy" data-copy '+(quantity(state.qty)===null?'disabled':'')+'>📋 Скопировать текст заказа</button><p id="sendStatus" class="status" role="status" aria-live="polite"></p><a id="manualChannel" class="copy" hidden target="_blank" rel="noopener noreferrer">Открыть выбранный чат</a>'+
  '<p id="mug-storage" class="help">Выбор и пожелания сохраняются в этой вкладке.</p><button class="draft-clear" type="button" data-clear>Удалить черновик</button>'+
  '<p class="help">Скопируйте текст, вставьте его в чат и прикрепите фотографию. Для почты подготовлен текст письма. Нажмите «Отправить» в самом приложении: открытие чата или письма не отправляет заявку.</p>';
 }
@@ -120,7 +111,7 @@ function readRoute(saved){
   else if(series.some(s=>s.name===state.series))state.step=2;
  }
  if(state.sku&&drafts.has(state.sku))Object.assign(state,drafts.get(state.sku));
- state.qty=quantity(state.qty);state.note=String(state.note||'').slice(0,350);
+ state.qty=rawQty(state.qty);state.note=String(state.note||'').slice(0,350);
  state.search=String(state.search||'').slice(0,120);state.filter=String(state.filter||'Все').slice(0,80);
  state.seriesPage=Math.max(0,Math.trunc(Number(state.seriesPage))||0);state.itemPage=Math.max(0,Math.trunc(Number(state.itemPage))||0);
  if(!getSeries()){state.series=null;state.sku=null;state.step=1;}
@@ -168,7 +159,7 @@ window.addEventListener('popstate',e=>{
 window.addEventListener('pageshow',e=>{
  if(!e.persisted||!data)return;
  savedDraft=readDraft();drafts.clear();
- if(savedDraft?.sku)drafts.set(savedDraft.sku,{qty:quantity(savedDraft.qty),note:String(savedDraft.note||'').slice(0,350)});
+ if(savedDraft?.sku)drafts.set(savedDraft.sku,{qty:rawQty(savedDraft.qty),note:String(savedDraft.note||'').slice(0,350)});
  readRoute(history.state?.fotomagMugs);
  render();
 });
@@ -181,17 +172,23 @@ function render(){
  steps.meta.textContent=n===1?series.length+' серия · '+data.items.length+' вариантов':n===2?(state.series||'Выбор серии'):n===3?(getItem()?.name||'Товар'):'Подготовка заявки';
  steps.back.textContent=n===1?'Фотосувениры':'Назад';
  steps.next.textContent=n===4?(state.channel?(state.channel==='mail'?'Открыть письмо':'Открыть чат'):'Выберите канал'):'Далее';
- steps.next.disabled=n===1?!state.series:n===2?!state.sku:n===4?!state.channel:false;
+ steps.next.disabled=n===1?!state.series:n===2?!state.sku:n===4?!state.channel||quantity(state.qty)===null:false;
  if(n===1)renderSeries();else if(n===2)renderVariants();else if(n===3)renderDetail();else renderSend();
 }
+function validQuantity(focus=false){
+ const input=$('quantity');if(input)state.qty=input.value;const valid=quantity(state.qty)!==null;
+ if(input){input.setAttribute('aria-invalid',String(!valid));$('quantityError').hidden=valid;$('requestText').value=compose();root.querySelector('[data-copy]').disabled=!valid;steps.next.disabled=!valid||!state.channel;if(!valid){$('manualChannel').hidden=true;if(focus)input.focus()}}
+ return valid;
+}
 async function copyRequest(){
+ if(!validQuantity(true))return false;
  const box=$('requestText'),status=$('sendStatus');
  try{await navigator.clipboard.writeText(compose());if(status)status.textContent='Текст скопирован. Вставьте его в чат и прикрепите фото.';return true}
  catch(e){if(box){box.focus();box.select()}if(status)status.textContent='Автоматически скопировать не удалось. Текст выделен: скопируйте вручную, затем откройте чат.';return false}
 }
 function sendChannel(){
  const c=channels[state.mode].find(c=>c[0]===state.channel);if(!c)return;
- const input=$('quantity');state.qty=quantity(input?.value||state.qty);if(input)input.value=state.qty;remember();
+ if(!validQuantity(true))return;remember();
  if(c[0]==='mail'&&state.mode==='direct'){
   location.href='mailto:kodakprint@yandex.ru?subject='+encodeURIComponent('FotoMag — заказ кружки '+(getItem()?.sku||''))+'&body='+encodeURIComponent(compose());
   $('sendStatus').textContent='Текст подготовлен для письма. Прикрепите фото и отправьте письмо в почтовом приложении.';return;
@@ -225,10 +222,11 @@ root.addEventListener('input',e=>{
  if(e.target.id==='searchInput'){
  const pos=e.target.selectionStart??0;state.search=e.target.value;state.seriesPage=0;state.series=null;state.sku=null;render();remember();const i=$('searchInput');if(i){i.focus();i.setSelectionRange(pos,pos)}return;
  }
- if(e.target.id==='quantity'){state.qty=quantity(e.target.value);const i=$('requestText');if(i)i.value=compose();keepDraft();saveDraft();remember()}
+ if(e.target.id==='quantity'){state.qty=e.target.value;validQuantity();keepDraft();saveDraft();remember()}
  if(e.target.id==='comment'){state.note=e.target.value;const i=$('requestText');if(i)i.value=compose();keepDraft();saveDraft();remember()}
+ if(['quantity','comment'].includes(e.target.id)){$('manualChannel').hidden=true;$('sendStatus').textContent=''}
 });
-root.addEventListener('change',e=>{if(e.target.id==='quantity')e.target.value=state.qty});
+root.addEventListener('change',e=>{if(e.target.id==='quantity')validQuantity()});
 let gallery=[],gpos=0,zoomOpener=null;
 function openPhoto(sku){
  const p=data.items.find(x=>itemKey(x)===sku);if(!p?.image)return;

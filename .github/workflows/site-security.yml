@@ -1,7 +1,7 @@
 name: FotoMag public site security
 on:
   push:
-    branches: [main]
+    branches: [main, work/fotomag-smart-order-431-20261206, work/fotomag-smart-order-432-20261206, work/fotomag-audit-fixes-433-20261206]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -13,7 +13,9 @@ jobs:
   validate:
     name: Validate site security
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    # The full baseline plus audit acceptance exceeded 5 minutes on run 210.
+    # Keep every verification and its own deadlines; allow the suite to finish.
+    timeout-minutes: 8
     steps:
       - name: Checkout verified source
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -32,6 +34,7 @@ jobs:
       - name: Verify guarded LAN release and rollback selection
         run: |
           python3 scripts/test_lan_release.py
+          python3 scripts/test_static_verify.py
           python3 scripts/test_probe_delivery.py
           python3 scripts/test_release_assets.py
       - name: Check monitor against current public pages
@@ -42,6 +45,8 @@ jobs:
           node scripts/test_direct_upload.cjs
           node scripts/test_print_options.cjs
           node scripts/test_upload_preview.cjs
+          node scripts/test_smart_order_431.cjs
+          node scripts/test_smart_order_432_catalog.cjs
       - name: Test smartphone navigation and disabled upload in Chrome
         run: |
           python3 -m venv "$RUNNER_TEMP/fotomag-browser"
@@ -51,3 +56,52 @@ jobs:
           "$RUNNER_TEMP/fotomag-browser/bin/python" scripts/test_mugs.py
           "$RUNNER_TEMP/fotomag-browser/bin/python" scripts/test_upload_recovery.py
           "$RUNNER_TEMP/fotomag-browser/bin/python" scripts/test_storefront_pwa.py
+          "$RUNNER_TEMP/fotomag-browser/bin/python" scripts/test_smart_order_431.py --output "$RUNNER_TEMP/smart431-report"
+          "$RUNNER_TEMP/fotomag-browser/bin/python" scripts/test_smart_order_432.py --output "$RUNNER_TEMP/smart432-report"
+      - name: Verify A07 preview padding, crop edges and source integrity
+        run: '"$RUNNER_TEMP/fotomag-browser/bin/python" scripts/test_smart_order_432_preview.py --root "$GITHUB_WORKSPACE" --output "$RUNNER_TEMP/smart432-preview"'
+      - name: Verify the previous production profile and service-worker update
+        run: |
+          git fetch --depth=1 origin 831a0cc16ae3611349d44f9b54ffed87d3bc38d3
+          "$RUNNER_TEMP/fotomag-browser/bin/python" scripts/test_smart_order_432_upgrade.py --old-ref 831a0cc16ae3611349d44f9b54ffed87d3bc38d3 --output "$RUNNER_TEMP/smart432-upgrade"
+          "$RUNNER_TEMP/fotomag-browser/bin/python" scripts/test_smart_order_432_sw.py --old-ref 831a0cc16ae3611349d44f9b54ffed87d3bc38d3 --output "$RUNNER_TEMP/smart432-sw"
+      - name: Verify the 4.3.3 audit regressions in the real UI
+        if: ${{ !cancelled() }}
+        run: |
+          git fetch --depth=1 origin 831a0cc16ae3611349d44f9b54ffed87d3bc38d3
+          audit433_status=0
+          node scripts/test_smart_order_433.cjs || audit433_status=1
+          "$RUNNER_TEMP/fotomag-browser/bin/python" scripts/test_smart_order_433.py --output "$RUNNER_TEMP/smart433-report" || audit433_status=1
+          "$RUNNER_TEMP/fotomag-browser/bin/python" scripts/test_audit_fixes_433.py --output "$RUNNER_TEMP/audit433-report" || audit433_status=1
+          exit "$audit433_status"
+      - name: Capture neutral before and after interface evidence
+        run: |
+          git fetch --depth=1 origin 831a0cc16ae3611349d44f9b54ffed87d3bc38d3
+          mkdir "$RUNNER_TEMP/smart431-baseline"
+          git archive 831a0cc16ae3611349d44f9b54ffed87d3bc38d3 | tar -x -C "$RUNNER_TEMP/smart431-baseline"
+          "$RUNNER_TEMP/fotomag-browser/bin/python" scripts/demo_smart_order_431.py --baseline "$RUNNER_TEMP/smart431-baseline" --baseline-commit 831a0cc16ae3611349d44f9b54ffed87d3bc38d3 --candidate "$GITHUB_WORKSPACE" --output "$RUNNER_TEMP/smart431-demo"
+      - name: Retain isolated browser evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: smart-order-433-evidence
+          path: |
+            ${{ runner.temp }}/smart431-report
+            ${{ runner.temp }}/smart431-demo
+            ${{ runner.temp }}/smart432-report
+            ${{ runner.temp }}/smart432-sw
+            ${{ runner.temp }}/smart432-upgrade
+            ${{ runner.temp }}/smart433-report
+            ${{ runner.temp }}/audit433-report
+          retention-days: 7
+          if-no-files-found: warn
+          include-hidden-files: false
+      - name: Retain A07 preview evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: smart432-preview
+          path: ${{ runner.temp }}/smart432-preview
+          retention-days: 7
+          if-no-files-found: warn
+          include-hidden-files: false
