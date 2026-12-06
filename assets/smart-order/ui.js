@@ -141,7 +141,7 @@ function cardLine(r,i,editable){
 function cartScreen(){
  const t=M.totals(cart);
  return heading('Ваша корзина','Все услуги в одном предварительном заказе.')+'<div class="quote">Предварительная сумма<strong>'+esc(price(t))+'</strong><small>'+cart.length+' позиций · итог подтвердит сотрудник</small></div>'+
- cart.map((r,i)=>cardLine(r,i,true)).join('')+(!cart.length?'<p>Пока нет позиций.</p>':'')+b('new','＋ Добавить услугу','secondary')+'<p class="fine">Смешанный заказ передаётся сотруднику как единое техническое задание, без автоматического создания нескольких заявок.</p>';
+ cart.map((r,i)=>cardLine(r,i,true)).join('')+(!cart.length?'<p>Пока нет позиций.</p>':'')+b('new','+ Добавить услугу','secondary')+'<p class="fine">Смешанный заказ передаётся сотруднику как единое техническое задание, без автоматического создания нескольких заявок.</p>';
 }
 function review(){
  const t=M.totals(cart),p=M.transferable(cart);

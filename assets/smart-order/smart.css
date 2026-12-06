@@ -10,3 +10,5 @@ html{scroll-padding-bottom:10rem}.pro-shell{color:#000}.pro-shell main{padding-b
 @media(max-height:500px){#pro-footer{position:static}.product-zoom{max-height:calc(100dvh - 12px)}}
 .serviceillustration{display:block;width:100%;height:auto;aspect-ratio:3/2;object-fit:contain;border-radius:9px;background:#f4f4f4}
 .pro-shell .choicegrid .chip{flex-basis:9em}
+
+#mug-products{grid-template-columns:repeat(auto-fit,minmax(min(100%,9rem),1fr))}
