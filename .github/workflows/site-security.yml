@@ -13,7 +13,9 @@ jobs:
   validate:
     name: Validate site security
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    # The full baseline plus audit acceptance exceeded 5 minutes on run 210.
+    # Keep every verification and its own deadlines; allow the suite to finish.
+    timeout-minutes: 8
     steps:
       - name: Checkout verified source
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
