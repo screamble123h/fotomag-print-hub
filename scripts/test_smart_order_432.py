@@ -329,6 +329,7 @@ class Audit(BaseAudit):
             # mix production HTML with candidate assets. This tests tab/entry
             # semantics, not a physical mouse or operating-system gesture.
             destination = link.evaluate("a => a.href")
+            source_url = page.url
             other = context.new_page()
             other.goto(destination, wait_until="domcontentloaded")
             other.wait_for_function("() => Boolean(window.FMProState)")
@@ -336,7 +337,7 @@ class Audit(BaseAudit):
             assert state["service"] == "id" and state["cfg"]["idFormat"] == "4x6" and state["step"] == 1
             assert state["actualFiles"] == 0 and state["cart"] == []
             assert urlsplit(other.url).fragment == ""
-            assert page.url.rstrip("/") == PUBLIC.rstrip("/"), "Source tab navigated instead of opening a new tab"
+            assert page.url == source_url, "Source tab navigated instead of opening a new tab"
 
     def mugs_search_and_edit(self):
         catalog = json.loads((self.root / "assets/mug-catalog.json").read_text(encoding="utf-8"))["items"]
