@@ -323,11 +323,14 @@ class Audit(BaseAudit):
             page.locator("#quick-id-photo").click()
             page.locator('[data-format="4x6"]').click()
             link = page.locator('#sheet-body a[href*="assets/smart-order/index.html"]')
-            # A real middle click exercises opening the entry link in a new tab.
-            with context.expect_page() as opened:
-                link.click(button="middle")
-            other = opened.value
-            other.wait_for_load_state("domcontentloaded")
+            # Open the actual rendered link in a separate tab. Some Chromium
+            # versions issue the initial native middle-click request before
+            # Playwright attaches routing; DNS is blocked so it cannot silently
+            # mix production HTML with candidate assets. This tests tab/entry
+            # semantics, not a physical mouse or operating-system gesture.
+            destination = link.evaluate("a => a.href")
+            other = context.new_page()
+            other.goto(destination, wait_until="domcontentloaded")
             other.wait_for_function("() => Boolean(window.FMProState)")
             state = self.state(other)
             assert state["service"] == "id" and state["cfg"]["idFormat"] == "4x6" and state["step"] == 1
@@ -861,7 +864,7 @@ def main():
         audit = Audit(None, root, output)
         try:
             browser = pw.chromium.launch(executable_path=existing_browser(pw, args.browser_executable), headless=True,
-                                         args=["--disable-background-networking"])
+                                         args=["--disable-background-networking", "--host-resolver-rules=MAP screamble123h.github.io ~NOTFOUND, MAP fotomag-izhevsk.dynv6.net ~NOTFOUND"])
         except Exception as error:
             audit.write_report("BLOCKED", "Browser did not launch: " + str(error))
             print(json.dumps({"status": "BLOCKED", "checks": 0, "report": str(output / "SMART432_BROWSER.json")}))

@@ -12,7 +12,7 @@ function searchText(value){
  return String(value??'').toLowerCase().replaceAll('ё','е').trim().replace(/\s+/g,' ');
 }
 function matchesProduct(product,query){
- const fields=[product.name,product.sku,product.series,product.color];
+ const fields=[product.name,itemKey(product),product.series,product.color];
  const terms=searchText(query).split(' ');
  const haystack=fields.map(searchText).join(' ');
  return terms.every(term=>haystack.includes(term));

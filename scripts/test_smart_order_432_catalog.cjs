@@ -55,6 +55,7 @@ test('Search ignores case, ё/е, outer and repeated spaces; terms span all four
   assert.deepEqual(search('  ЗЕЛЁНЫЙ  '), search('зеленый'));
   assert.deepEqual(search('Stackable 21371'), ['21371']);
   assert.deepEqual(search('  sTaCkAbLe    21371  '), ['21371']);
+  assert.deepEqual(search('classic'), ['classic']); // Stable key of the existing unnumbered product.
   assert.deepEqual(search('  Stackable  голубой\t21371  '), ['21371']);
   assert.deepEqual(search('несуществующая модель'), []);
   assert.equal(search('   ').length, 139);

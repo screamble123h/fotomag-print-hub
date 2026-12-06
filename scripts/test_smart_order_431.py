@@ -725,7 +725,7 @@ def main():
         executable = next((str(value) for value in candidates if value and Path(value).is_file()), None)
         if args.browser_executable and executable is None:
             raise SystemExit("The specified existing browser executable is not a file")
-        browser = pw.chromium.launch(executable_path=executable, headless=True, args=["--disable-background-networking"])
+        browser = pw.chromium.launch(executable_path=executable, headless=True, args=["--disable-background-networking", "--host-resolver-rules=MAP screamble123h.github.io ~NOTFOUND, MAP fotomag-izhevsk.dynv6.net ~NOTFOUND"])
         audit = Audit(browser, root, output)
         checks = [("number-blur", audit.number_blur), ("load-resilience", audit.load_resilience), ("entry-links", audit.entry_links), ("entry-parameters", audit.entry_parameters), ("conflict-restore", audit.conflict_and_restore),
                   ("invalid-entry", audit.invalid_entry), ("mugs", audit.mugs), ("cart-prices", audit.cart_prices),

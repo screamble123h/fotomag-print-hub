@@ -80,6 +80,7 @@ node scripts/test_smart_order_431.cjs
 node scripts/test_smart_order_432_catalog.cjs
 python scripts/test_smart_order_431.py --output <private-report/431>
 python scripts/test_smart_order_432.py --output <private-report/432>
+python scripts/test_smart_order_432_upgrade.py --old-ref 831a0cc16ae3611349d44f9b54ffed87d3bc38d3 --output <private-report/upgrade>
 python scripts/test_smart_order_432_sw.py --old-ref 831a0cc16ae3611349d44f9b54ffed87d3bc38d3 --output <private-report/sw>
 ```
 
@@ -88,6 +89,8 @@ python scripts/test_smart_order_432_sw.py --old-ref 831a0cc16ae3611349d44f9b54ff
 приёмщика, загрузки и отправки сообщений в них нет. Отдельный SW-сценарий
 использует временный loopback origin и профили. Он проверяет обновление публичной
 оболочки и её кэша, но не объявляет новый автономный режим Smart Order.
+Отдельный upgrade-сценарий создаёт черновик настоящим интерфейсом 4.3 и
+проверяет его восстановление в новом интерфейсе того же браузерного контекста.
 
 Скриншоты, результаты, данные временных профилей и частные манифесты находятся
 вне репозитория. Физические смартфоны и внешняя доступность из этих прогонов

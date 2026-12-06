@@ -301,7 +301,7 @@ def main():
                               "sha256": sha(args.archive / name) if (args.archive / name).is_file() else None} for name in OLD_SCREENS]} if args.archive else None}
     try:
         with sync_playwright() as pw:
-            browser = pw.chromium.launch(executable_path=executable, headless=True, args=["--disable-background-networking"])
+            browser = pw.chromium.launch(executable_path=executable, headless=True, args=["--disable-background-networking", "--host-resolver-rules=MAP screamble123h.github.io ~NOTFOUND, MAP fotomag-izhevsk.dynv6.net ~NOTFOUND"])
             try:
                 for label, root in (("before", baseline), ("after", candidate)):
                     folder = output / label
