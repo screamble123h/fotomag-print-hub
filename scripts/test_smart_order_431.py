@@ -550,6 +550,7 @@ class Audit:
             self.open(page)
             page.locator('[data-service="mugs"]').click()
             self.click(page, "params")
+            page.locator("#mug-search").fill("10335")
             page.locator('[data-set="sku"][data-value="10335"]').click()
             grow(page)
             assert page.evaluate("() => document.documentElement.scrollWidth <= innerWidth + 1"), "200% catalog text overflows"
