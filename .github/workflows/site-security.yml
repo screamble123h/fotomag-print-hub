@@ -64,10 +64,14 @@ jobs:
           "$RUNNER_TEMP/fotomag-browser/bin/python" scripts/test_smart_order_432_upgrade.py --old-ref 831a0cc16ae3611349d44f9b54ffed87d3bc38d3 --output "$RUNNER_TEMP/smart432-upgrade"
           "$RUNNER_TEMP/fotomag-browser/bin/python" scripts/test_smart_order_432_sw.py --old-ref 831a0cc16ae3611349d44f9b54ffed87d3bc38d3 --output "$RUNNER_TEMP/smart432-sw"
       - name: Verify the 4.3.3 audit regressions in the real UI
+        if: ${{ !cancelled() }}
         run: |
-          node scripts/test_smart_order_433.cjs
-          "$RUNNER_TEMP/fotomag-browser/bin/python" scripts/test_smart_order_433.py --output "$RUNNER_TEMP/smart433-report"
-          "$RUNNER_TEMP/fotomag-browser/bin/python" scripts/test_audit_fixes_433.py --output "$RUNNER_TEMP/audit433-report"
+          git fetch --depth=1 origin 831a0cc16ae3611349d44f9b54ffed87d3bc38d3
+          audit433_status=0
+          node scripts/test_smart_order_433.cjs || audit433_status=1
+          "$RUNNER_TEMP/fotomag-browser/bin/python" scripts/test_smart_order_433.py --output "$RUNNER_TEMP/smart433-report" || audit433_status=1
+          "$RUNNER_TEMP/fotomag-browser/bin/python" scripts/test_audit_fixes_433.py --output "$RUNNER_TEMP/audit433-report" || audit433_status=1
+          exit "$audit433_status"
       - name: Capture neutral before and after interface evidence
         run: |
           git fetch --depth=1 origin 831a0cc16ae3611349d44f9b54ffed87d3bc38d3

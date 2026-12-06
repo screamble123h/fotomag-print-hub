@@ -104,10 +104,13 @@ def main():
                 page.goto(PUBLIC + "#help", wait_until="domcontentloaded")
                 body = page.locator("#sheet-body")
                 expect(body).to_be_visible()
+                for item in body.locator("summary").all():
+                    item.click()
                 text = body.inner_text()
                 assert "нет онлайн-оплаты и собственной корзины" not in text
                 assert "Прикрепить исходное фото здесь" not in text
                 assert "Smart Order" in text and "AGFA" in text
+                body.locator("summary").first.scroll_into_view_if_needed()
                 shot(page, "433-current-faq")
                 done("faq-current-actions")
 

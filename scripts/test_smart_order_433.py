@@ -41,6 +41,7 @@ def reload_source(audit, page, root):
 
 
 def add_files(page, names, buffers):
+    assert len(names) == len(buffers)
     count = page.locator(".filecard").count() + len(names)
     page.locator("#pro-files").set_input_files([payload(name, body) for name, body in zip(names, buffers)])
     expect(page.locator(".filecard")).to_have_count(count)
@@ -147,7 +148,9 @@ def pending_mug(audit, candidate, old):
                 assert stored(page)["active"]["cfg"]["copies"] == 9
                 audit.click(page, "back")
                 audit.click(page, "back")
-                audit.click(page, "cart")
+                # The old service screen has both a main and a footer Cart.
+                assert audit.state(page)["step"] == 0
+                page.locator('#pro-footer [data-action="cart"]').click()
                 audit.click(page, "new")
                 assert stored(page) == {"version": 2, "rows": []}
             reload_source(audit, page, candidate)
@@ -196,18 +199,42 @@ def documents(audit, candidate):
 
 def quota(audit, candidate):
     audit.root = candidate
-    padded = SMALL_PNG + b"\x00" * (25 * 1024 * 1024 - len(SMALL_PNG))
-    with audit.session() as (_, page):
+    size = 25 * 1024 * 1024
+    padded = SMALL_PNG + b"\x00" * (size - len(SMALL_PNG))
+    # Playwright caps a batch of in-memory payloads at 50 MiB. Local paths use
+    # the native input without that RPC buffer cap: keep all four real 25 MiB
+    # files in one selection, not smaller fixtures or fabricated size metadata.
+    with tempfile.TemporaryDirectory(prefix="fm433-quota-") as folder, audit.session() as (_, page):
+        paths = [Path(folder) / name for name in NAMES]
+        for file in paths:
+            file.write_bytes(padded)
+            assert file.stat().st_size == size
+        assert sum(file.stat().st_size for file in paths) == 100 * 1024 * 1024
         page.set_default_timeout(30000)
         audit.open(page)
         page.locator('[data-service="photos"]').click()
-        add_files(page, NAMES, [padded] * 4)
+        page.locator("#pro-files").set_input_files(paths)
+        expect(page.locator(".filecard")).to_have_count(4, timeout=30000)
+        expect(page.locator('[data-action="params"]')).to_be_enabled(timeout=30000)
+        expect(page.locator(".filecard .fileinfo small")).to_have_text(["25600 КиБ"] * 4)
         audit.click(page, "params")
         audit.click(page, "saveRow")
         audit.click(page, "edit")
+        assert audit.state(page)["step"] == 2
+        expect(page.locator(".filecard")).to_have_count(4)
         page.locator('[data-action="removeFile"][data-index="3"]').click()
+        expect(page.locator(".filecard")).to_have_count(3)
+        assert audit.state(page)["cart"][0]["actualFiles"] == 4, "Unsaved removal changed the saved cart"
         audit.click(page, "editFiles")
-        add_files(page, ["FM_TEST_NE_PRINT_REPLACEMENT_433.png"], [padded])
+        assert audit.state(page)["step"] == 1
+        expect(page.locator("#pro-files")).to_be_visible()
+        replacement = Path(folder) / "FM_TEST_NE_PRINT_REPLACEMENT_433.png"
+        replacement.write_bytes(padded)
+        assert replacement.stat().st_size == size
+        page.locator("#pro-files").set_input_files(replacement)
+        expect(page.locator(".filecard")).to_have_count(4, timeout=30000)
+        expect(page.locator('[data-action="params"]')).to_be_enabled(timeout=30000)
+        expect(page.locator(".filecard .fileinfo small")).to_have_text(["25600 КиБ"] * 4)
         assert audit.state(page)["actualFiles"] == 4
         audit.click(page, "params")
         audit.click(page, "saveRow")

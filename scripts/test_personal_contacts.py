@@ -374,6 +374,7 @@ def check_fallback_review(page, opened_count, *expected_text):
     expect(page.locator("#upload-local-copy")).to_be_visible()
     expect(page.locator("#upload-local-copy")).to_be_enabled()
     task = page.locator("#upload-local-settings")
+    expect(task).to_be_visible()
     expect(task).to_be_focused()
     expect(task).to_have_attribute("aria-describedby", "upload-local-warning")
     assert task.evaluate("el => el.readOnly")
@@ -389,6 +390,9 @@ def check_fallback_destination(page, url):
     page.locator("#id450-upload").click()
     wait_for_upload(page)
     page.locator("#upload-name").fill("Частное имя")
+    page.locator("#direct-upload-form .upload-contact-extra > summary").click()
+    expect(page.locator("#upload-phone")).to_be_visible()
+    expect(page.locator("#upload-phone")).to_be_enabled()
     page.locator("#upload-phone").fill("PRIVATE_PHONE")
     page.locator("#upload-comment").fill("Частный комментарий")
     # Ignore a production-host automatic handoff if targeting published Pages.
