@@ -9,3 +9,4 @@ html{scroll-padding-bottom:10rem}.pro-shell{color:#000}.pro-shell main{padding-b
 @media(max-width:335px){.mugchosen .mug-photo,.mugchosen img,.mugchosen .noimage{width:124px;min-height:124px;height:auto}.mugchosen>div:last-child{flex-basis:100%}.pro-shell .cartline{gap:7px}.pro-shell .chip{font-size:.875rem}.pro-shell .filecard{padding:8px}.pro-shell .remove{min-width:44px;min-height:44px}.pro-shell main{padding-bottom:8rem}}
 @media(max-height:500px){#pro-footer{position:static}.product-zoom{max-height:calc(100dvh - 12px)}}
 .serviceillustration{display:block;width:100%;height:auto;aspect-ratio:3/2;object-fit:contain;border-radius:9px;background:#f4f4f4}
+.pro-shell .choicegrid .chip{flex-basis:9em}

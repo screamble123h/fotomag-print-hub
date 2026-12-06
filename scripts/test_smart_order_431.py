@@ -54,6 +54,7 @@ class Audit:
         self.measurements, self.screenshots = [], []
         self.screen_checks, self.screenshot_checks = [], []
         self.current_check = None
+        self.local_delivery_profile = None
 
     @contextmanager
     def session(self, width=390):
@@ -98,6 +99,18 @@ class Audit:
             # Existing LAN build substitution only; no policy widening beyond self.
             html = body.decode("utf-8").replace('content="" name="fotomag-upload-api"', 'content="' + LAN.rstrip("/") + '" name="fotomag-upload-api"')
             body = html.replace("connect-src 'none'", "connect-src 'self'").encode("utf-8")
+        profile = self.local_delivery_profile
+        if profile is not None:
+            delay = min(1.0, 0.150 + len(body) / 200000)
+            if profile["planned_delay_s"] + delay > 8.0 or time.monotonic() + delay >= profile["deadline"]:
+                self.errors.append("Controlled local-delivery delay exceeded its finite test budget")
+                route.abort()
+                return
+            profile["planned_delay_s"] += delay
+            started = time.monotonic()
+            time.sleep(delay)
+            profile["actual_delay_s"] += time.monotonic() - started
+            profile["delayed_resources"] += 1
         route.fulfill(content_type=mimetypes.guess_type(file.name)[0] or "application/octet-stream", body=body)
 
     def check(self, name, fn):
@@ -168,6 +181,69 @@ class Audit:
             state = self.state(page)
             assert len(state["cart"]) == 1 and state["cart"][0]["cfg"]["copies"] == 3
             assert state["total"]["known"] == 105
+
+    def load_resilience(self):
+        started = time.monotonic()
+        deadline = started + 14.0
+        conditions = ("All HTTP is intercepted and fulfilled from local source. Routing disables HTTP cache; "
+                      "reload is not a cache-speed test. Service workers are blocked. Times measure the test browser's "
+                      "readiness for service selection, not real network speed, LCP or a customer performance guarantee.")
+
+        def remaining_ms():
+            remaining = int((deadline - time.monotonic()) * 1000)
+            assert remaining > 0, "load-resilience reached its 14-second deadline"
+            return remaining
+
+        def phase(page, name, reload=False, profile=None):
+            request_start, error_start, blocked_start = len(self.requests), len(self.errors), len(self.blocked)
+            phase_started = time.monotonic()
+            measurement = {"name": name, "status": "INCOMPLETE", "conditions": conditions,
+                           "viewport": {"width": 390, "height": 844}, "http_cache_tested": False,
+                           "service_worker_tested": False, "real_network_tested": False}
+            if profile is not None:
+                measurement["controlled_delay"] = {"formula": "min(1.0, 0.150 + resource_bytes / 200000) seconds per local resource",
+                                                    "delivery": "Serialized in the route handler; not a network bandwidth emulator",
+                                                    "total_planned_delay_limit_s": 8.0, "group_deadline_s": 14.0}
+            try:
+                if reload:
+                    page.reload(wait_until="domcontentloaded", timeout=remaining_ms())
+                else:
+                    page.goto(SMART, wait_until="domcontentloaded", timeout=remaining_ms())
+                page.wait_for_function("() => Boolean(window.FMProState) && FMProState.read().step === 0", timeout=remaining_ms())
+                expect(page.locator('[data-service]')).to_have_count(8, timeout=remaining_ms())
+                measurement["service_selection_ready_ms"] = round((time.monotonic() - phase_started) * 1000, 1)
+                primary = page.locator('#pro-footer [data-action="cart"]')
+                expect(primary).to_be_enabled(timeout=remaining_ms())
+                primary.click(timeout=remaining_ms())
+                page.wait_for_function("() => FMProState.read().step === 3", timeout=remaining_ms())
+                requests = self.requests[request_start:]
+                sku_images = [r for r in requests if "/assets/mugs/" in urlsplit(r["url"]).path]
+                assert not sku_images, "The initial service screen must not fetch all mug SKU photographs"
+                assert len(self.errors) == error_start, self.errors[error_start:]
+                assert len(self.blocked) == blocked_start, self.blocked[blocked_start:]
+                measurement.update({"status": "PASS", "service_count": 8, "primary_action_works": True,
+                                    "request_count": len(requests), "sku_photo_request_count": len(sku_images),
+                                    "javascript_or_resource_errors_added": len(self.errors) - error_start})
+            finally:
+                measurement["observed_phase_elapsed_ms"] = round((time.monotonic() - phase_started) * 1000, 1)
+                if profile is not None:
+                    measurement["controlled_delay"].update({"delayed_resources": profile["delayed_resources"],
+                        "planned_delay_ms": round(profile["planned_delay_s"] * 1000, 1),
+                        "actual_wait_ms": round(profile["actual_delay_s"] * 1000, 1)})
+                self.measurements.append(measurement)
+
+        with self.session() as (_, page):
+            phase(page, "smart-order-first-open")
+            # Empty-cart navigation creates no active item; reload starts again at services.
+            phase(page, "smart-order-repeat-open-with-routing", reload=True)
+        with self.session() as (_, page):
+            profile = {"deadline": deadline, "planned_delay_s": 0.0, "actual_delay_s": 0.0, "delayed_resources": 0}
+            self.local_delivery_profile = profile
+            try:
+                phase(page, "smart-order-controlled-local-delivery-delay", profile=profile)
+            finally:
+                self.local_delivery_profile = None
+        assert time.monotonic() - started < 15.0, "load-resilience exceeded its bounded duration"
 
     def entry_links(self):
         for format_value, kit in (("35x45", 8), ("3x4", 6), ("4x6", 4)):
@@ -609,6 +685,7 @@ class Audit:
         report = {"status": status, "commit": commit, "working_tree_dirty": dirty, "source_sha256": source_hashes, "scope": "Intercepted source test only. No live API, real delivery, physical phone or external network test. Geometry, selected focus paths and text growth are not a full WCAG audit.",
                   "checks": self.rows, "configured_widths": WIDTHS, "actually_tested_widths": completed_widths,
                   "screen_checks": self.screen_checks, "screenshots": self.screenshots, "screenshot_checks": self.screenshot_checks, "javascript_errors": self.errors,
+                  "measurements": self.measurements,
                   "blocked_requests": self.blocked, "request_count": len(self.requests), "failure": failure,
                   "fixture_sha256": hashlib.sha256(PNG).hexdigest()}
         (self.output / "SMART431_BROWSER.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -639,7 +716,7 @@ def main():
             raise SystemExit("The specified existing browser executable is not a file")
         browser = pw.chromium.launch(executable_path=executable, headless=True, args=["--disable-background-networking"])
         audit = Audit(browser, root, output)
-        checks = [("number-blur", audit.number_blur), ("entry-links", audit.entry_links), ("entry-parameters", audit.entry_parameters), ("conflict-restore", audit.conflict_and_restore),
+        checks = [("number-blur", audit.number_blur), ("load-resilience", audit.load_resilience), ("entry-links", audit.entry_links), ("entry-parameters", audit.entry_parameters), ("conflict-restore", audit.conflict_and_restore),
                   ("invalid-entry", audit.invalid_entry), ("mugs", audit.mugs), ("cart-prices", audit.cart_prices),
                   ("file-quality-keyboard", audit.file_quality_and_keyboard), ("enlarged-text", audit.enlarged_text), ("cross-tab-guard", audit.cross_tab_guard)]
         checks += [("responsive-" + str(w), lambda w=w: audit.responsive_route(w)) for w in WIDTHS]
