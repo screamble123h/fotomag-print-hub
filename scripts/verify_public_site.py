@@ -2,7 +2,7 @@
 """FotoMag public smartphone release gate — no network and no third-party dependencies."""
 from pathlib import Path
 from html.parser import HTMLParser
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit,quote
 import json,re,sys
 from consent_revision import check_consent
 from release_assets import asset_url, update
@@ -30,6 +30,8 @@ upload_js=UPLOAD_JS.read_text(encoding='utf-8')
 preview_js=PREVIEW_JS.read_text(encoding='utf-8')
 allowed_hosts={'vk.com','t.me','max.ru','yandex.com','kantstovary-dlja-shkoly-i.clients.site'}
 store_2gis='https://2gis.ru/izhevsk/firm/70000001061965152'
+smart_routes={screen:'assets/smart-order/index.html#fm431='+quote(json.dumps({'v':1,'s':service,'c':cfg},separators=(',',':')),safe='') for screen,service,cfg in (
+ ('photos','photos',{}),('id450','id',{'idFormat':'35x45'}),('documents','documents',{}))}
 required_links={
  'bot-vk':'https://vk.com/write-20848548',
  'bot-max':'https://max.ru/id180904019369_bot',
@@ -85,7 +87,7 @@ class Auditor(HTMLParser):
         if tag=='a':
             href=a.get('href','')
             self.links.append(a)
-            if href.startswith('#') or href in ('privacy.html', 'privacy.html#consent', 'souvenirs.html#gift-request', 'mugs.html?resume=1', 'assets/smart-order/index.html'):pass
+            if href.startswith('#') or href in ('privacy.html', 'privacy.html#consent', 'souvenirs.html#gift-request', 'mugs.html?resume=1') or href in smart_routes.values():pass
             elif href.startswith('tel:'):
                 if href!='tel:+79124665090':errors.append('Unexpected telephone destination')
             elif href.startswith('sms:'):
@@ -99,11 +101,11 @@ class Auditor(HTMLParser):
             if a.get('target')=='_blank' and not all(x in a.get('rel','').split() for x in ('noopener','noreferrer')):
                 errors.append('Unsafe new tab link')
 a=Auditor();a.feed(html)
-smart='href="assets/smart-order/index.html"'
+smart='href="assets/smart-order/index.html'
 if html.count(smart)!=3 or smart in html.split('<template id="screen-upload">',1)[0]:errors.append('Smart Order links must be limited to internal service screens')
-for screen in ('photos','id450','documents'):
+for screen,url in smart_routes.items():
     match=re.search(r'<template id="screen-'+screen+r'">(.*?)</template>',html,re.S)
-    if not match or match[1].count(smart)!=1:errors.append('Missing scoped Smart Order route: '+screen)
+    if not match or match[1].count(smart)!=1 or match[1].count('href="'+url+'"')!=1:errors.append('Missing scoped Smart Order route: '+screen)
 if a.main!=1 or a.h1!=1:errors.append('Main/heading hierarchy mismatch')
 if html.count('data-action="photos"')<1 or html.count('data-action="id450"')<1:errors.append('First-screen services missing')
 if len([x for x in a.buttons if 'app-tile' in x.get('class','').split()])!=6:errors.append('Expected exactly 6 smartphone tiles')

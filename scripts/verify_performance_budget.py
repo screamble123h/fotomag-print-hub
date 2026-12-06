@@ -62,6 +62,19 @@ if initial_total > 111_000:
     errors.append(f"Initial page assets total {initial_total} exceeds 111000 bytes")
 if total > 140_000:
     errors.append(f"All app assets total {total} exceeds 140000 bytes")
+# Smart Order remains a separate route; its new illustrations must not inflate
+# the landing page or turn category artwork into a full catalog preload.
+smart = ROOT / 'assets/smart-order'
+smart_code = sum(p.stat().st_size for p in smart.iterdir() if p.suffix in {'.js','.css','.html'})
+art_names = ['photos','id','documents','mugs','gifts','restore','scan','other']
+smart_art = [smart / ('service-'+name+'.webp') for name in art_names]
+if smart_code > 95_000:
+    errors.append(f'Smart Order client code {smart_code} exceeds 95000 bytes')
+if not all(p.is_file() for p in smart_art) or sum(p.stat().st_size for p in smart_art if p.exists()) > 200_000:
+    errors.append('Eight distinct Smart Order illustrations must fit 200000 bytes')
+ui = (smart/'ui.js').read_text(encoding='utf-8')
+if 'loading="lazy"' not in ui or 'serviceillustration' not in ui:
+    errors.append('Smart Order category images must remain lazy')
 css = (ROOT / "assets/app-shell.css").read_text(encoding="utf-8")
 if 'src="assets/FotoMag_FACADE_APPROVED_web.webp"' not in html or 'loading="lazy"' not in html:
     errors.append("Store photo must remain lazy")
