@@ -260,6 +260,11 @@ def verify_navigation(page, root, origin):
 
 
 def private_cache_exclusion(page, origin):
+    # The real public document correctly forbids API fetches through its CSP.
+    # Run these neutral exclusion probes from our controlled, same-scope page;
+    # do not relax production CSP or skip the actual private-resource fetches.
+    page.goto(origin + PROBE, wait_until="domcontentloaded")
+    page.wait_for_function("() => Boolean(navigator.serviceWorker.controller)")
     before = cache_snapshot(page)
     results = page.evaluate("""async () => {
       const paths=['api/FM_TEST_432_PRIVATE?token=FM_TEST_NOT_A_SECRET','orders/FM_TEST_432_PRIVATE.json',
