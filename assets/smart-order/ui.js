@@ -135,8 +135,7 @@ function focusSnapshot(){
 function restoreFocus(saved,toHeading=false){
  let target=!toHeading&&saved?document.querySelector(saved.selector):null;
  if(target?.disabled)target=null;
- // Removing a row must leave a reachable focus, even when it was the last row.
- if(!target&&!toHeading&&saved?.action==='removeFile')target=main.querySelector('[data-action="removeFile"]')||main.querySelector('#pro-files');
+ if(!target&&!toHeading&&saved?.action==='removeFile')target=main.querySelector('[data-action="removeFile"][data-index="'+Math.max(0,Number(saved.index)-1)+'"]')||main.querySelector('#pro-files');
  if(!target&&!toHeading&&saved?.action==='delete')target=main.querySelector('[data-action="delete"]')||main.querySelector('[data-action="new"]');
  if(!target&&(toHeading||saved))target=main.querySelector('#pro-heading');
  if(target){target.focus({preventScroll:true});if(saved?.range&&!toHeading&&target.matches(saved.selector)){try{target.setSelectionRange(...saved.range)}catch(_){}}}
@@ -229,7 +228,7 @@ function refreshQuote(){
  remember();const slot=main.querySelector('#pro-quote-slot');if(slot)slot.innerHTML=quoteMarkup();live.textContent=message;
 }
 function params(){
- let h=heading('Настройте заказ',M.labels[service]);
+ let h=heading('Настройте заказ',M.labels[service])+b('editFiles','Добавить или заменить файлы','textbutton');
  if(service==='photos'){
   h+=hero('photo','Выбранный формат',cfg.format.replace('x','×')+' см',cfg.paper+' · '+cfg.method)+'<h2>Размер фото</h2>'+choice('format',[['10x15','10×15','см'],['15x21','15×21','см'],['21x30','21×30','см']])+'<h2>Бумага</h2>'+choice('paper',M.enums.paper)+'<h2>Способ печати</h2>'+choice('method',M.enums.method)+'<h2>Размещение</h2>'+choice('framing',[['Целиком с полями','Целиком','с полями'],['По формату с обрезкой','По формату','с обрезкой']])+'<label class="check"><input type="checkbox" data-config="individual" '+(cfg.individual?'checked':'')+'>Индивидуальное количество каждого фото</label>'+(cfg.individual?'':num('copies','Экземпляров каждого фото'));
  }else if(service==='id'){
@@ -384,6 +383,7 @@ document.addEventListener('click',async ev=>{
  case 'new':if(allowDiscard()){clearCurrent();go(0)}break;
  case 'cart':case 'returnCart':go(3);break;
  case 'params':case 'editParams':go(2);break;
+ case 'editFiles':go(1);break;
  case 'saveRow':saveRow();break;
  case 'entryContinue':pendingEntry=null;render();break;
  case 'entryAdd':if(pendingEntry&&!active&&!draftBroken)applyEntry(pendingEntry);break;

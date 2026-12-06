@@ -6,8 +6,11 @@ from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import call, patch
+from urllib.error import HTTPError
 
 import lan_release as release
+import static_verify as static
+from static_test_support import Snapshot
 
 
 OLD = "a" * 40
@@ -243,6 +246,80 @@ class ScopedReleaseTests(unittest.TestCase):
         self.assertEqual(self.live.read_bytes(), self.original)
         self.assertFalse(self.destination.exists())
         self.caddy.assert_not_called()
+
+
+class StaticHTTPSVerificationTests(unittest.TestCase):
+    """Exercise real prepare/activate/verify with only Caddy and HTTP replaced."""
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory(prefix="fotomag-verify-static-")
+        self.addCleanup(temporary.cleanup)
+        base = Path(temporary.name).resolve()
+        self.snapshot = Snapshot(base)
+        self.mount, self.controls = base / "mount", base / "controls"
+        self.mount.mkdir()
+        self.controls.mkdir()
+        (self.mount / "index.html").write_bytes(b"previous static release")
+        self.live = base / "Caddyfile"
+        self.live.write_bytes(config())
+        self.control = self.controls / ("lan-release-" + NEW)
+        self.destination = self.mount / "releases" / NEW
+        for context in (patch.multiple(release, SOURCE=self.snapshot.root, MOUNT=self.mount,
+                                       LIVE_CONFIG=self.live, CONTROL=self.controls),
+                        patch.object(release, "source_files", return_value=sorted(self.snapshot.lan)),
+                        patch.object(release, "caddy"),
+                        patch.object(release, "get_https", side_effect=self.snapshot.lan_read)):
+            context.start()
+            self.addCleanup(context.stop)
+        release.prepare(NEW, self.control, self.destination)
+        release.activate(NEW, self.control, self.destination)
+
+    def test_complete_healthy_candidate_and_versioned_nested_urls_pass(self):
+        result = release.verify(NEW, self.control, self.destination)
+        self.assertEqual(result["status"], "verified")
+        self.assertGreaterEqual(result["resources"], len(self.snapshot.lan))
+        requested = self.snapshot.requests
+        for page in static.SMART_REQUIRED:
+            self.assertIn(static.LAN_BASE + page, requested)
+        self.assertTrue(any("/assets/smart-order/ui.js?v=" in url for url in requested))
+        self.assertTrue(any("/assets/print-options.js?v=" in url for url in requested))
+        self.assertEqual([url for url in requested if "/api/" in url], [static.LAN_BASE + "api/health"])
+        self.assertFalse(any("manifest.json" in url or "Caddyfile" in url or "/releases/" in url for url in requested))
+        receipt = json.loads((self.control / "verification.json").read_text())
+        self.assertEqual(receipt["status"], "passed")
+        self.assertTrue(receipt["normal_tls_validation"])
+
+    def test_all_smart_404_cannot_produce_verified_state(self):
+        self.snapshot.missing = {name for name in self.snapshot.lan if name.startswith("assets/smart-order/")}
+        with self.assertRaises(HTTPError):
+            release.verify(NEW, self.control, self.destination)
+        state = json.loads((self.control / "state.json").read_text())
+        self.assertEqual(state["phase"], "verification_failed")
+        self.assertFalse(state["https_verified"])
+
+    def test_each_critical_smart_resource_404_fails_real_verifier(self):
+        critical = set().union(*(static.smart_roots(page, self.snapshot.expectation["lan"])
+                                for page in static.SMART_REQUIRED))
+        for name in sorted(critical):
+            with self.subTest(name=name):
+                self.snapshot.missing = {name}
+                with self.assertRaises(HTTPError):
+                    release.verify(NEW, self.control, self.destination)
+                self.assertEqual(json.loads((self.control / "verification.json").read_text())["status"], "failed")
+
+    def test_old_bytes_and_versioned_only_404_fail_without_api_submission(self):
+        for name in (static.SMART_INDEX, static.SMART_RECEIVE, "assets/smart-order/ui.js", "assets/smart-order/smart.css"):
+            with self.subTest(name=name):
+                body = self.snapshot.lan[name]
+                self.snapshot.overrides = {name: body[:-1] + bytes([body[-1] ^ 1])}
+                with self.assertRaisesRegex(release.ReleaseError, "byte_hash_mismatch"):
+                    release.verify(NEW, self.control, self.destination)
+        self.snapshot.overrides.clear()
+        name = "assets/smart-order/model.js"
+        versioned = static.LAN_BASE + name + "?v=" + self.snapshot.expectation["lan"][name]["sha256"][:16]
+        self.snapshot.missing = {versioned}
+        with self.assertRaises(HTTPError):
+            release.verify(NEW, self.control, self.destination)
+        self.assertFalse(any("/api/" in url for url in self.snapshot.requests))
 
 
 if __name__ == "__main__":

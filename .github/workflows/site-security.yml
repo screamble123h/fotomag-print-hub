@@ -1,7 +1,7 @@
 name: FotoMag public site security
 on:
   push:
-    branches: [main, work/fotomag-smart-order-431-20261206]
+    branches: [main, work/fotomag-smart-order-431-20261206, work/fotomag-smart-order-432-20261206]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -32,6 +32,7 @@ jobs:
       - name: Verify guarded LAN release and rollback selection
         run: |
           python3 scripts/test_lan_release.py
+          python3 scripts/test_static_verify.py
           python3 scripts/test_probe_delivery.py
           python3 scripts/test_release_assets.py
       - name: Check monitor against current public pages
@@ -43,6 +44,7 @@ jobs:
           node scripts/test_print_options.cjs
           node scripts/test_upload_preview.cjs
           node scripts/test_smart_order_431.cjs
+          node scripts/test_smart_order_432_catalog.cjs
       - name: Test smartphone navigation and disabled upload in Chrome
         run: |
           python3 -m venv "$RUNNER_TEMP/fotomag-browser"
@@ -53,6 +55,11 @@ jobs:
           "$RUNNER_TEMP/fotomag-browser/bin/python" scripts/test_upload_recovery.py
           "$RUNNER_TEMP/fotomag-browser/bin/python" scripts/test_storefront_pwa.py
           "$RUNNER_TEMP/fotomag-browser/bin/python" scripts/test_smart_order_431.py --output "$RUNNER_TEMP/smart431-report"
+          "$RUNNER_TEMP/fotomag-browser/bin/python" scripts/test_smart_order_432.py --output "$RUNNER_TEMP/smart432-report"
+      - name: Verify the previous production profile and service-worker update
+        run: |
+          git fetch --depth=1 origin 831a0cc16ae3611349d44f9b54ffed87d3bc38d3
+          "$RUNNER_TEMP/fotomag-browser/bin/python" scripts/test_smart_order_432_sw.py --old-ref 831a0cc16ae3611349d44f9b54ffed87d3bc38d3 --output "$RUNNER_TEMP/smart432-sw"
       - name: Capture neutral before and after interface evidence
         run: |
           git fetch --depth=1 origin 831a0cc16ae3611349d44f9b54ffed87d3bc38d3
@@ -63,10 +70,12 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: smart-order-431-evidence
+          name: smart-order-432-evidence
           path: |
             ${{ runner.temp }}/smart431-report
             ${{ runner.temp }}/smart431-demo
+            ${{ runner.temp }}/smart432-report
+            ${{ runner.temp }}/smart432-sw
           retention-days: 7
           if-no-files-found: warn
           include-hidden-files: false

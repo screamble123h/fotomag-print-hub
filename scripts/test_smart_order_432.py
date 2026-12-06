@@ -223,6 +223,54 @@ class Audit(BaseAudit):
             assert self.state(page)["cart"][0]["cfg"]["copies"] == 3
             assert self.state(page)["total"]["known"] == 105
 
+    def history_exit_modal(self):
+        with self.session() as (_, page):
+            self.open(page)
+            page.locator('[data-service="mugs"]').click()
+            self.click(page, "params")
+            page.locator("#mug-search").fill("21371")
+            page.locator('[data-set="sku"][data-value="21371"]').click()
+            opener = page.locator('[data-action="zoomMug"]')
+            opener.focus()
+            opener.press("Enter")
+            expect(page.locator("#pro-mug-zoom")).to_be_visible()
+            page.go_back(wait_until="domcontentloaded")
+            expect(page.locator("#pro-mug-zoom")).to_have_count(0)
+            expect(opener).to_be_focused()
+            page.go_forward(wait_until="domcontentloaded")
+            expect(page.locator("#pro-mug-zoom")).to_be_visible()
+            expect(page.locator("#pro-mug-zoom img")).to_have_attribute("src", re.compile(r"/21371\.webp$"))
+            page.keyboard.press("Escape")
+            expect(page.locator("#pro-mug-zoom")).to_have_count(0)
+            expect(opener).to_be_focused()
+        with self.session() as (_, page):
+            page.goto(PUBLIC, wait_until="domcontentloaded")
+            page.locator("#quick-id-photo").click()
+            page.locator('[data-format="4x6"]').click()
+            page.locator('#sheet-body a[href*="assets/smart-order/index.html"]').click()
+            page.wait_for_function("() => Boolean(window.FMProState)")
+            self.add_file(page, "FM_TEST_NE_PRINT_EXIT_432.png")
+            self.click(page, "params")
+            page.reload(wait_until="domcontentloaded")
+            page.wait_for_function("() => Boolean(window.FMProState)")
+            assert self.state(page)["fileCount"] == 1 and self.state(page)["actualFiles"] == 0
+            # One old in-document view may precede the entry after reload;
+            # two native Back operations must leave the wizard for the main page.
+            for _ in range(2):
+                page.go_back(wait_until="domcontentloaded")
+                if urlsplit(page.url).path == urlsplit(PUBLIC).path:
+                    break
+            else:
+                raise AssertionError("Reloaded wizard trapped native Back instead of returning to the main page")
+            expect(page.locator("#pro-main")).to_have_count(0)
+            page.go_forward(wait_until="domcontentloaded")
+            page.wait_for_function("() => Boolean(window.FMProState)")
+            state = self.state(page)
+            assert state["service"] == "id" and state["cfg"]["idFormat"] == "4x6"
+            assert state["step"] == 1 and state["fileCount"] == 1 and state["actualFiles"] == 0
+            expect(page.locator(".filecard")).to_have_count(0)
+            expect(page.locator("#pro-main")).to_contain_text("заново")
+
     def individual_count_validation(self):
         with self.session() as (_, page):
             self.open(page, SMART + fragment("photos"))
@@ -469,7 +517,7 @@ class Audit(BaseAudit):
             self.click(page, "saveRow")
             self.click(page, "edit")
             page.locator('[data-action="removeFile"][data-index="2"]').click()
-            self.click(page, "back")
+            self.click(page, "editFiles")
             self.add_file(page, "FM_TEST_NE_PRINT_432_иной файл.png", FILE_BYTES[3])
             self.click(page, "params")
             assert self.state(page)["cfg"]["copies"] == 1
@@ -638,6 +686,54 @@ class Audit(BaseAudit):
             self.layout(page, "432-short-manual", 320)
             self.shot(page, "432-short-height-manual")
 
+    def file_byte_boundaries(self):
+        started = time.monotonic()
+        def remaining():
+            ms = int((started + 30 - time.monotonic()) * 1000)
+            assert ms > 0, "Real file-boundary check exceeded its 30-second budget"
+            return ms
+        def select_pdfs(page, size, count, prefix):
+            # Allocate once inside the browser. File/DataTransfer/input/change
+            # exercise real analysis and SHA-256; no giant RPC buffers or disk.
+            return page.evaluate("""({size,count,prefix}) => {
+              const bytes=new Uint8Array(size),header=new TextEncoder().encode('%PDF-1.4\\n');
+              bytes.set(header.subarray(0,Math.min(size,header.length)));
+              const transfer=new DataTransfer();
+              for(let i=0;i<count;i++)transfer.items.add(new File([bytes],prefix+'_'+i+'.pdf',{type:'application/pdf'}));
+              const metadata=[...transfer.files].map(f=>({name:f.name,bytes:f.size}));
+              const input=document.querySelector('#pro-files');input.files=transfer.files;
+              input.dispatchEvent(new Event('change',{bubbles:true}));return metadata;
+            }""", {"size": size, "count": count, "prefix": prefix})
+        with self.session() as (_, page):
+            self.open(page, SMART + fragment("documents"))
+            exact = select_pdfs(page, 25 * 1024 * 1024, 4, "FM_TEST_NE_PRINT_EXACT25_432")
+            page.wait_for_function("() => FMProState.read().actualFiles === 4 && document.querySelector('#pro-main').getAttribute('aria-busy') === 'false'", timeout=remaining())
+            assert sum(row["bytes"] for row in exact) == 100 * 1024 * 1024
+            expect(page.locator(".filecard")).to_have_count(4, timeout=remaining())
+            assert not page.locator(".filecard .bad").count(), "Valid PDF signatures were marked corrupt"
+            tiny = select_pdfs(page, len(PDF), 1, "FM_TEST_NE_PRINT_TOTAL_OVER_432")
+            page.wait_for_function("() => document.querySelector('#pro-main').getAttribute('aria-busy') === 'false'", timeout=remaining())
+            expect(page.locator("#pro-main")).to_contain_text("превышен лимит", timeout=remaining())
+            assert self.state(page)["actualFiles"] == 4
+            # Leave 50 MiB so the next case reaches analyze's per-file guard,
+            # rather than being rejected first by the aggregate-size guard.
+            page.locator('[data-action="removeFile"][data-index="3"]').click(timeout=remaining())
+            page.locator('[data-action="removeFile"][data-index="2"]').click(timeout=remaining())
+            oversized = select_pdfs(page, 25 * 1024 * 1024 + 1, 1, "FM_TEST_NE_PRINT_FILE_OVER_432")
+            page.wait_for_function("() => document.querySelector('#pro-main').getAttribute('aria-busy') === 'false'", timeout=remaining())
+            expect(page.locator("#pro-main > .notice").first).to_contain_text("не поддерживается или превышает 25 МиБ", timeout=remaining())
+            assert self.state(page)["actualFiles"] == 2
+            empty = select_pdfs(page, 0, 1, "FM_TEST_NE_PRINT_EMPTY_432")
+            page.wait_for_function("() => document.querySelector('#pro-main').getAttribute('aria-busy') === 'false'", timeout=remaining())
+            expect(page.locator("#pro-main")).to_contain_text("не поддерживается", timeout=remaining())
+            assert self.state(page)["actualFiles"] == 2
+            remaining()
+            self.measurements.append({"check": self.current_check, "real_browser_files": True,
+                "exact_100_mib_accepted": exact, "aggregate_overflow_rejected": tiny,
+                "per_file_25_mib_plus_one_rejected": oversized, "empty_rejected": empty,
+                "accepted_counts": [4, 4, 2, 2], "seconds": round(time.monotonic() - started, 3),
+                "large_buffers_crossing_rpc": 0, "aggregate_100_mib_boundary_tested": True})
+
     def responsive_route(self, width):
         # The 4.3.1 route remains the basis; 4.3.2 intentionally omits an
         # inapplicable direct-transfer button for manual-only orders.
@@ -771,13 +867,15 @@ def main():
             print(json.dumps({"status": "BLOCKED", "checks": 0, "report": str(output / "SMART432_BROWSER.json")}))
             raise
         audit = Audit(browser, root, output)
-        checks = [("native-history", audit.native_history), ("global-count-validation", audit.global_count_validation),
+        checks = [("native-history", audit.native_history), ("history-exit-modal", audit.history_exit_modal),
+                  ("global-count-validation", audit.global_count_validation),
                   ("individual-count-validation", audit.individual_count_validation), ("document-pages-validation", audit.document_pages_validation),
                   ("entry-new-tab", audit.entry_new_tab), ("mugs-search-edit", audit.mugs_search_and_edit),
                   ("continuous-cart-restore", audit.continuous_cart_and_restore), ("preview-accessibility", audit.preview_and_accessibility),
                   ("edited-file-count-reset", audit.edited_file_count_reset),
                   ("delayed-digest-history", audit.delayed_digest_history), ("delayed-decode-discarded-branch", audit.delayed_decode_discarded_branch),
-                  ("file-quality-limits", audit.file_quality_and_limits), ("short-viewport", audit.short_viewport),
+                  ("file-quality-limits", audit.file_quality_and_limits), ("file-byte-boundaries", audit.file_byte_boundaries),
+                  ("short-viewport", audit.short_viewport),
                   ("enlarged-text", audit.enlarged_text), ("cross-tab-guard", audit.cross_tab_guard)]
         checks += [("responsive-" + str(w), lambda w=w: audit.responsive_route(w)) for w in WIDTHS]
         wanted = {name.strip() for name in args.only.split(",") if name.strip()}
