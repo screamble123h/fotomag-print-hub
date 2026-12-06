@@ -13,7 +13,9 @@ ROOT = Path(__file__).resolve().parents[1]
 
 class Snapshot:
     def __init__(self, directory):
-        self.root = Path(directory) / "candidate"
+        # Windows TEMP may use an 8.3 user-directory alias. Canonicalize only
+        # this neutral fixture root; production path/reparse guards stay strict.
+        self.root = Path(directory).resolve() / "candidate"
         self.root.mkdir()
         names = (ROOT / "scripts/public_release_files.txt").read_text(encoding="utf-8").splitlines()
         for name in [*names, "scripts/public_release_files.txt"]:

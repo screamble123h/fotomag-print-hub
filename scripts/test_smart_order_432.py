@@ -97,6 +97,13 @@ class Audit(BaseAudit):
         page.wait_for_function("n => FMProState.read().actualFiles === n && document.querySelector('#pro-main').getAttribute('aria-busy') === 'false'", arg=count)
         expect(page.locator(".filecard")).to_have_count(count)
 
+    def full_shot(self, page, name):
+        # Reuse the settled-font/image capture, then retain the complete page
+        # for long order evidence. This does not change the product's layout.
+        self.shot(page, name)
+        page.screenshot(path=str(self.output / (name + ".jpg")), type="jpeg", quality=82, full_page=True)
+        self.screenshot_checks[-1]["full_page"] = True
+
     def reachable(self, page, locator, label, allow_disabled=False):
         """Measure the actual target and hit-test it after normal scrolling."""
         expect(locator).to_be_visible()
@@ -375,6 +382,8 @@ class Audit(BaseAudit):
                     more.click()
                 visible = set(page.locator('[data-set="sku"]').evaluate_all("els => els.map(e=>e.dataset.value)"))
                 assert visible == expected, (query, visible, expected)
+                if query == "Stackable 21371":
+                    self.full_shot(page, "432-mugs-stackable-21371-search")
             page.locator("#mug-search").fill("classic")
             page.locator('[data-set="sku"][data-value="classic"]').click()
             page.locator('[data-config="copies"]').fill("2")
@@ -386,6 +395,7 @@ class Audit(BaseAudit):
             page.locator("#mug-search").fill("Stackable 21371")
             page.locator('[data-set="sku"][data-value="21371"]').click()
             expect(page.locator(".mugchosen")).to_contain_text("21371")
+            self.full_shot(page, "432-mugs-stackable-21371-selected-metadata")
             self.click(page, "saveRow")
             state = self.state(page)
             assert len(state["cart"]) == 1 and state["cart"][0]["id"] == original_id
@@ -418,6 +428,7 @@ class Audit(BaseAudit):
             assert [r["service"] for r in state["cart"]] == ["photos", "mugs", "id"]
             assert [r["fileCount"] for r in state["cart"]] == [4, 0, 1]
             assert state["total"]["known"] == 1800 and not state["total"]["unknown"]
+            self.full_shot(page, "432-three-services-1800-cart")
             for index, row in enumerate(state["cart"]):
                 for action in ("edit", "delete"):
                     label = page.locator(f'[data-action="{action}"][data-id="{row["id"]}"]').get_attribute("aria-label") or ""
@@ -429,7 +440,14 @@ class Audit(BaseAudit):
                 assert part in text, (part, text)
             for name in FILE_NAMES:
                 assert name + " — 5 экз." in text
-            self.shot(page, "432-three-services-1800-review")
+            self.full_shot(page, "432-three-services-1800-review")
+            order_area = page.locator("#pro-order-text")
+            order_area.scroll_into_view_if_needed()
+            order_area.evaluate("e => e.scrollTop=0")
+            self.shot(page, "432-three-services-1800-order-text-start")
+            order_area.evaluate("e => e.scrollTop=e.scrollHeight")
+            self.shot(page, "432-three-services-1800-order-text-total")
+            order_area.evaluate("e => e.scrollTop=0")
             self.click(page, "send")
             expect(page.locator('[data-action="transfer"]')).to_have_count(0)
             expect(page.locator('[data-route="direct"]')).to_have_count(0)
@@ -438,6 +456,9 @@ class Audit(BaseAudit):
             assert page.locator('[data-action="copy"]').evaluate("e => Boolean(e.compareDocumentPosition(document.querySelector('.channel-links')) & Node.DOCUMENT_POSITION_FOLLOWING)"), "Manual channel links precede the copy step"
             assert page.locator("#pro-order-text").input_value() == text
             assert "Не является принятой заявкой" in text
+            self.full_shot(page, "432-three-services-1800-manual-route")
+            page.locator('[data-action="copy"]').scroll_into_view_if_needed()
+            self.shot(page, "432-three-services-1800-manual-copy-channels")
             # Continue the same order: restore unequal counts after selecting
             # the four files in a different order. A human must confirm mapping.
             self.click(page, "back")

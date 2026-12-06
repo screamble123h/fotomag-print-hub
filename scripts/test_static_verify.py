@@ -8,6 +8,7 @@ import ssl
 import tempfile
 import threading
 import time
+from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 from urllib.error import HTTPError
@@ -45,6 +46,17 @@ class GraphTests(unittest.TestCase):
         self.assertTrue(any("/assets/print-options.js?v=" in url for url in self.snapshot.requests))
         self.assertFalse(any("/api/" in url or "manifest.json" in url or "Caddyfile" in url for url in self.snapshot.requests))
 
+    def test_fixture_is_canonical_without_relaxing_runtime_path_guards(self):
+        self.assertEqual(self.snapshot.root, self.snapshot.root.resolve())
+        listing = self.snapshot.root / "scripts/public_release_files.txt"
+        self.assertEqual(verify.checked_local(listing), listing)
+        with patch.object(verify.os.path, "realpath", return_value=str(listing.parent / "redirected.txt")):
+            with self.assertRaisesRegex(verify.StaticConfigError, "not_regular"):
+                verify.checked_local(listing)
+        with patch.object(Path, "lstat", return_value=SimpleNamespace(st_file_attributes=0x400)):
+            with self.assertRaisesRegex(verify.StaticConfigError, "not_regular"):
+                verify.checked_local(listing)
+
     def test_every_critical_smart_resource_404_fails_actual_public_checker(self):
         critical = set().union(*(verify.smart_roots(page, self.snapshot.expectation["public"])
                                 for page in verify.SMART_REQUIRED))
@@ -63,7 +75,7 @@ class GraphTests(unittest.TestCase):
                     verify.verify_public(self.snapshot.expectation, fetch=self.snapshot.fetch)
 
     def test_private_built_manifest_and_public_cli_share_exact_expectation(self):
-        manifest = Path(self.temp.name) / "manifest.json"
+        manifest = self.snapshot.root.parent / "manifest.json"
         payload = {"schema": 1, "source_commit": "b" * 40,
                    **{flavor: {name: {"bytes": info["size"], "sha256": info["sha256"]}
                                for name, info in self.snapshot.expectation[flavor].items()}
@@ -189,29 +201,38 @@ class HTTPSGuardTests(unittest.TestCase):
         self.assertTrue(factory.call_args.kwargs["context"].check_hostname)
 
     def test_public_and_lan_header_reads_obey_total_deadline(self):
+        # Loading the Windows trust store can exceed 50 ms. Complete that real,
+        # strictly verified TLS setup before timing the blocked-header phase.
+        context = ssl.create_default_context()
+        self.assertEqual(context.verify_mode, ssl.CERT_REQUIRED)
+        self.assertTrue(context.check_hostname)
         for action, error_type in (
                 (lambda: verify.fetch_https(verify.PUBLIC_BASE + "index.html", 2, timeout=0.05), verify.StaticError),
                 (lambda: lan_release.get_https("/index.html", 2, timeout=0.05), lan_release.ReleaseError)):
-            unblock, finished = threading.Event(), threading.Event()
+            entered, unblock, finished = threading.Event(), threading.Event(), threading.Event()
             connection = self.connection()
             response = connection.getresponse.return_value
             def slow_headers():
+                entered.set()
                 try:
                     unblock.wait(1)
                     return response
                 finally:
                     finished.set()
             connection.getresponse.side_effect = slow_headers
-            start = time.monotonic()
-            try:
-                with patch.object(verify.http.client, "HTTPSConnection", return_value=connection):
+            with patch.object(verify.ssl, "create_default_context", return_value=context), \
+                    patch.object(verify.http.client, "HTTPSConnection", return_value=connection):
+                start = time.monotonic()
+                try:
                     with self.assertRaisesRegex(error_type, "deadline"):
                         action()
-                self.assertLess(time.monotonic() - start, 0.5)
-                connection.sock.shutdown.assert_called()
-            finally:
-                unblock.set()
-                self.assertTrue(finished.wait(1))
+                    self.assertTrue(entered.is_set(), "The fixture must reach the blocked-header phase")
+                    self.assertLess(time.monotonic() - start, 0.5)
+                    connection.sock.shutdown.assert_called()
+                finally:
+                    unblock.set()
+                    if entered.is_set():
+                        self.assertTrue(finished.wait(1))
 
     def test_delayed_connection_cannot_send_after_cancellation(self):
         unblock, finished = threading.Event(), threading.Event()

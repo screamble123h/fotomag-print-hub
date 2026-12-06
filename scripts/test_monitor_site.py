@@ -108,7 +108,7 @@ class HourlyLogTests(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
-        self.directory = Path(temp.name)
+        self.directory = Path(temp.name).resolve()
         self.snapshot = Snapshot(self.directory)
         self.args = ["--log-dir", str(self.directory)]
         self.clock = dt.datetime(2026, 11, 28, 14, tzinfo=dt.timezone.utc)
@@ -322,10 +322,16 @@ class MonitorHTTPGuards(unittest.TestCase):
             monitor.RUN_BUDGET.reset(token)
 
     def test_blocked_header_read_is_bounded_before_open_returns(self):
+        # Windows certificate-store initialization is setup, not the simulated
+        # header stall. Keep a real strict context but construct it beforehand.
+        context = monitor.ssl.create_default_context()
+        self.assertEqual(context.verify_mode, monitor.ssl.CERT_REQUIRED)
+        self.assertTrue(context.check_hostname)
         url = monitor.PUBLIC_BASE + "index.html"
         opener, response = self.response(url)
-        unblock, finished = threading.Event(), threading.Event()
+        entered, unblock, finished = threading.Event(), threading.Event(), threading.Event()
         def slow_open(*args, **kwargs):
+            entered.set()
             try:
                 unblock.wait(1)
                 return response
@@ -333,15 +339,20 @@ class MonitorHTTPGuards(unittest.TestCase):
                 finished.set()
         opener.open.side_effect = slow_open
         token = monitor.REQUEST_TIMEOUT.set(0.05)
-        started = time.monotonic()
         try:
-            with patch.object(monitor, "build_opener", return_value=opener):
-                with self.assertRaisesRegex(monitor.CheckFailure, "deadline"):
-                    monitor.read_url(url, 2, {url}, "text/html")
-            self.assertLess(time.monotonic() - started, 0.5)
+            with patch.object(monitor.ssl, "create_default_context", return_value=context), \
+                    patch.object(monitor, "build_opener", return_value=opener):
+                started = time.monotonic()
+                try:
+                    with self.assertRaisesRegex(monitor.CheckFailure, "deadline"):
+                        monitor.read_url(url, 2, {url}, "text/html")
+                    self.assertTrue(entered.is_set(), "The fixture must reach the blocked-header phase")
+                    self.assertLess(time.monotonic() - started, 0.5)
+                finally:
+                    unblock.set()
+                    if entered.is_set():
+                        self.assertTrue(finished.wait(1))
         finally:
-            unblock.set()
-            self.assertTrue(finished.wait(1))
             monitor.REQUEST_TIMEOUT.reset(token)
 
 

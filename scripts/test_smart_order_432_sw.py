@@ -18,6 +18,7 @@ import tarfile
 import tempfile
 import time
 from contextlib import contextmanager
+from html.parser import HTMLParser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
@@ -190,12 +191,15 @@ def cache_snapshot(page):
     }""")
 
 
-def verify_cache(page, root, origin, expected_revision):
+def verify_cache(page, root, origin, expected_revision, waiting_revision=None):
     snapshots = cache_snapshot(page)
     expected_name = "fotomag-public:/:" + expected_revision
     own = [row for row in snapshots if row["name"].startswith("fotomag-public:/:")]
-    assert [row["name"] for row in own] == [expected_name], ("Unexpected or stale public caches", [r["name"] for r in own])
-    files = own[0]["files"]
+    allowed = {expected_name}
+    if waiting_revision:
+        allowed.add("fotomag-public:/:" + waiting_revision)
+    assert {row["name"] for row in own} == allowed, ("Unexpected or stale public caches", [r["name"] for r in own])
+    files = next(row["files"] for row in own if row["name"] == expected_name)
     cached_urls = {row["url"] for row in files}
     assert any(urlsplit(row["url"]).path == "/index.html" for row in files)
     assert any(urlsplit(row["url"]).path == "/.offline-shell-ready" for row in files)
@@ -220,6 +224,39 @@ def verify_cache(page, root, origin, expected_revision):
     return {"cache_name": expected_name, "cached_files": len(files),
             "files": [{"path": urlsplit(row["url"]).path, "query": urlsplit(row["url"]).query,
                        "sha256": row["sha256"], "bytes": row["bytes"]} for row in files]}
+
+
+def document_refs(page):
+    return page.evaluate("""() => [...document.querySelectorAll('script[src],link[rel~="stylesheet"][href]')]
+      .map(e=>e.getAttribute(e.tagName==='SCRIPT'?'src':'href')).sort()""")
+
+
+def verify_navigation(page, root, origin):
+    # fetch('index.html') is not a navigation: the production SW deliberately
+    # leaves that request to the network. Inspect a real browser navigation.
+    response = page.goto(origin + "index.html", wait_until="domcontentloaded")
+    assert response is not None and response.status == 200
+    assert response.from_service_worker, "Controlled storefront navigation bypassed its service worker"
+    digest = hashlib.sha256(response.body()).hexdigest()
+    assert digest == source_hash(root, "index.html"), "Navigation HTML differs from the expected release"
+
+    class Refs(HTMLParser):
+        def __init__(self):
+            super().__init__()
+            self.urls = []
+
+        def handle_starttag(self, tag, attrs):
+            attrs = dict(attrs)
+            if tag == "script" and attrs.get("src"):
+                self.urls.append(attrs["src"])
+            if tag == "link" and "stylesheet" in attrs.get("rel", "").split() and attrs.get("href"):
+                self.urls.append(attrs["href"])
+
+    expected = Refs()
+    expected.feed((root / "index.html").read_text(encoding="utf-8"))
+    actual = document_refs(page)
+    assert actual == sorted(expected.urls), ("Document script/CSS versions differ from its release", actual, expected.urls)
+    return {"html_sha256": digest, "from_service_worker": True, "script_css_refs": actual}
 
 
 def private_cache_exclusion(page, origin):
@@ -260,8 +297,10 @@ def run(pw, args, old_root, old_commit, output, report):
             assert page.evaluate("caches.keys()") == []
             install(page, origin)
             clean = verify_cache(page, root, origin, candidate_rev)
+            navigation = verify_navigation(page, root, origin)
             exclusions = private_cache_exclusion(page, origin)
-            report["checks"].append({"id": "clean-candidate-profile", "status": "PASS", **clean, "private_fetch_probes": exclusions})
+            report["checks"].append({"id": "clean-candidate-profile", "status": "PASS", **clean,
+                                     "navigation": navigation, "private_fetch_probes": exclusions})
             page.screenshot(path=str(output / "432-clean-sw-profile.jpg"), type="jpeg", quality=80)
             report["screenshots"].append("432-clean-sw-profile.jpg")
         print("PASS clean-candidate-profile", flush=True)
@@ -270,26 +309,45 @@ def run(pw, args, old_root, old_commit, output, report):
         with profile(pw, executable, profiles / "upgrade", origin, report) as (_, page):
             install(page, origin)
             seeded = verify_cache(page, old_root, origin, old_rev)
-            report["checks"].append({"id": "seed-old-profile", "status": "PASS", **seeded})
+            navigation = verify_navigation(page, old_root, origin)
+            report["checks"].append({"id": "seed-old-profile", "status": "PASS", **seeded, "navigation": navigation})
         print("PASS seed-old-profile", flush=True)
 
-        # Reopen the same on-disk profile on the candidate server. Keep a page
-        # controlled by the old worker until the candidate is waiting; do not
-        # call skipWaiting or clear the old profile to manufacture an upgrade.
-        server["root"] = root
-        with profile(pw, executable, profiles / "upgrade", origin, report) as (_, page):
+        # Reopen the old profile and keep a real old storefront page open while
+        # switching the server. Never skipWaiting or clear the saved profile.
+        with profile(pw, executable, profiles / "upgrade", origin, report) as (context, page):
             page.goto(origin + PROBE, wait_until="domcontentloaded")
             page.wait_for_function("() => Boolean(navigator.serviceWorker.controller)")
+            old_navigation = verify_navigation(page, old_root, origin)
+            old_document = page.evaluate("""() => {
+              window.__fm432OldController=navigator.serviceWorker.controller;
+              window.__fm432ControllerChanges=0;
+              navigator.serviceWorker.addEventListener('controllerchange',()=>window.__fm432ControllerChanges++);
+              return performance.timeOrigin;
+            }""")
+            server["root"] = root
             page.evaluate("navigator.serviceWorker.getRegistration().then(r=>r.update())")
             page.wait_for_function("async () => Boolean((await navigator.serviceWorker.getRegistration())?.waiting)")
-            snapshot = cache_snapshot(page)
-            names = {row["name"] for row in snapshot}
-            assert "fotomag-public:/:" + old_rev in names and "fotomag-public:/:" + candidate_rev in names, names
-            controller_bytes = page.evaluate("""async () => {
-              const r=await fetch('./index.html'); return [...new Uint8Array(await crypto.subtle.digest('SHA-256',await r.arrayBuffer()))].map(x=>x.toString(16).padStart(2,'0')).join('');
+            old_cache = verify_cache(page, old_root, origin, old_rev, candidate_rev)
+            candidate_cache = verify_cache(page, root, origin, candidate_rev, old_rev)
+            assert page.evaluate("() => performance.timeOrigin") == old_document, "Open old document unexpectedly navigated"
+            assert document_refs(page) == old_navigation["script_css_refs"]
+            # A new controlled tab also uses the still-active old worker while
+            # the first client is open. Its HTML and resource stamps must agree.
+            new_tab = context.new_page()
+            waiting_navigation = verify_navigation(new_tab, old_root, origin)
+            continuity = page.evaluate("""() => ({
+              same_controller:navigator.serviceWorker.controller===window.__fm432OldController,
+              controller_changes:window.__fm432ControllerChanges
+            })""")
+            assert continuity == {"same_controller": True, "controller_changes": 0}, continuity
+            assert page.evaluate("""async () => {
+              const r=await navigator.serviceWorker.getRegistration();return r.waiting?.state==='installed'&&r.active?.state==='activated';
             }""")
-            assert controller_bytes == source_hash(old_root, "index.html"), "Old open client did not retain its release while the new worker waited"
-            report["checks"].append({"id": "candidate-waits-for-old-client", "status": "PASS", "cache_names": sorted(names)})
+            report["checks"].append({"id": "candidate-waits-for-old-client", "status": "PASS",
+                "old_cache": old_cache, "candidate_waiting_cache": candidate_cache,
+                "open_old_navigation": old_navigation, "new_tab_while_waiting": waiting_navigation,
+                "open_document_unchanged": True, **continuity})
         print("PASS candidate-waits-for-old-client", flush=True)
 
         # Closing/reopening that same profile releases the old controlled tabs.
@@ -302,8 +360,10 @@ def run(pw, args, old_root, old_commit, output, report):
             }""", arg=candidate_rev)
             page.reload(wait_until="domcontentloaded")
             upgraded = verify_cache(page, root, origin, candidate_rev)
+            navigation = verify_navigation(page, root, origin)
             exclusions = private_cache_exclusion(page, origin)
-            report["checks"].append({"id": "same-profile-upgraded", "status": "PASS", **upgraded, "private_fetch_probes": exclusions})
+            report["checks"].append({"id": "same-profile-upgraded", "status": "PASS", **upgraded,
+                                     "navigation": navigation, "private_fetch_probes": exclusions})
             page.screenshot(path=str(output / "432-upgraded-sw-profile.jpg"), type="jpeg", quality=80)
             report["screenshots"].append("432-upgraded-sw-profile.jpg")
         assert not server["writes"], server["writes"]
