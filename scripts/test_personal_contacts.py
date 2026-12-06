@@ -333,11 +333,11 @@ def assert_local_destination(call, kind, format_key=None):
     url = urlsplit(call["url"])
     assert (url.scheme, url.netloc, url.path, url.fragment) == (
         "https", "fotomag-izhevsk.dynv6.net:8443", "/", "send-files"), call
-    fields = parse_qs(url.query)
-    assert fields.get("kind") == [kind], call
+    fields = parse_qs(url.query, keep_blank_values=True)
+    expected = {"kind": [kind]}
     if format_key is not None:
-        assert fields.get("format") == [format_key], call
-    assert set(fields) <= {"kind", "format"}, call
+        expected["format"] = [format_key]
+    assert fields == expected, call
     assert call["target"] == "_blank" and set(call["features"].split(",")) == {"noopener", "noreferrer"}, call
 
 
@@ -364,6 +364,24 @@ def check_incoming_handoff(page, url):
     assert page.evaluate("window.__opened.length") == 0
 
 
+def check_fallback_review(page, opened_count, *expected_text):
+    """The first fallback click reviews the unsent task; only the second may leave."""
+    page.locator("#upload-recheck").click()
+    assert page.evaluate("window.__opened.length") == opened_count
+    expect(page.locator("#upload-local-box")).to_be_visible()
+    expect(page.locator("#upload-local-warning")).to_contain_text("Остальные настройки скопируйте и укажите заново")
+    expect(page.locator("#upload-local-warning")).to_contain_text("Если в AGFA уже есть заказ, он останется")
+    expect(page.locator("#upload-local-copy")).to_be_visible()
+    expect(page.locator("#upload-local-copy")).to_be_enabled()
+    task = page.locator("#upload-local-settings")
+    expect(task).to_be_focused()
+    expect(task).to_have_attribute("aria-describedby", "upload-local-warning")
+    assert task.evaluate("el => el.readOnly")
+    for text in expected_text:
+        assert text in task.input_value()
+    expect(page.locator("#upload-recheck")).to_contain_text("параметры укажу заново")
+
+
 def check_fallback_destination(page, url):
     page.goto(url)
     page.locator("#quick-id-photo").click()
@@ -371,14 +389,27 @@ def check_fallback_destination(page, url):
     page.locator("#id450-upload").click()
     wait_for_upload(page)
     page.locator("#upload-name").fill("Частное имя")
+    page.locator("#upload-phone").fill("PRIVATE_PHONE")
     page.locator("#upload-comment").fill("Частный комментарий")
     # Ignore a production-host automatic handoff if targeting published Pages.
     page.evaluate("window.__opened = []")
     button = page.locator("#upload-recheck")
+    check_fallback_review(page, 0, "3×4 см", "Частный комментарий")
+    task = page.locator("#upload-local-settings").input_value()
+    assert "Частное имя" not in task and "PRIVATE_PHONE" not in task
+    page.locator("#upload-local-copy").click()
+    expect(page.locator("#upload-status")).to_contain_text("Настройки скопированы")
+    assert page.evaluate("navigator.clipboard.readText()") == task
+    assert page.evaluate("window.__opened.length") == 0
     button.click()
     calls = page.evaluate("window.__opened")
     assert len(calls) == 1, calls
     assert_local_destination(calls[0], "id450", "3x4")
+    for private in ("Частное имя", "PRIVATE_PHONE", "Частный комментарий"):
+        assert private not in unquote(calls[0]["url"])
+    expect(page.locator("#upload-name")).to_have_value("Частное имя")
+    expect(page.locator("#upload-phone")).to_have_value("PRIVATE_PHONE")
+    expect(page.locator("#upload-comment")).to_have_value("Частный комментарий")
     expect(page.locator("#upload-status")).to_contain_text("в этой вкладке они не отправлены")
     invalid = (
         "javascript:alert(1)",
@@ -465,9 +496,11 @@ def check_public_handoff(browser):
     expect(page.locator("#upload-kind")).to_have_value("documents")
     expect(page.locator("#upload-comment")).to_have_value("Сохранённый черновик документов")
     assert page.evaluate("window.__opened.length") == 1, "Restoring a draft opened a mismatching new form"
+    check_fallback_review(page, 1, "Печать документов", "Сохранённый черновик документов")
     page.locator("#upload-recheck").click()
     assert page.evaluate("window.__opened.length") == 2
-    assert_local_destination(page.evaluate("window.__opened[1]"), "documents", "35x45")
+    assert_local_destination(page.evaluate("window.__opened[1]"), "documents")
+    expect(page.locator("#upload-comment")).to_have_value("Сохранённый черновик документов")
     # Explicit reset allows a new service handoff with the newly selected format.
     page.locator("#upload-new").click()
     close_sheet(page)
