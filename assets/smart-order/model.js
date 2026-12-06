@@ -4,6 +4,7 @@
 const kinds=['photos','id','documents','mugs','gifts','restore','scan','other'];
 const labels={photos:'Печать фотографий',id:'Фото на документы',documents:'Печать документов',mugs:'Кружки с фотографией',gifts:'Фотосувениры',restore:'Реставрация',scan:'Оцифровка',other:'Индивидуальный заказ'};
 const prices=window.FMPrices;
+const {matchesProduct,productColor,productURL}=window.FMMugProduct;
 const idFormats={'35x45':['35×45 мм',8,[35,45]],'3x4':['30×40 мм',6,[30,40]],'4x6':['40×60 мм',4,[40,60]]};
 const dims={'10x15':[100,150],'15x21':[150,210],'21x30':[210,300]};
 const enums={format:Object.keys(dims),paper:['Глянцевая','Матовая'],method:['Струйная','Сублимационная'],framing:['Целиком с полями','По формату с обрезкой'],idFormat:Object.keys(idFormats),docFormat:['A4','A3'],color:['Чёрно-белая','Цветная'],sides:['Односторонняя','Двусторонняя'],scale:['Вписать в лист','100%']};
@@ -57,7 +58,7 @@ function quote(row){
   detail=[c.docFormat,c.color,c.sides,c.scale,c.pages?'Страницы '+c.pages:'Все страницы',c.copies+' экз. каждого файла',c.lam?'Ламинация '+c.lam+' лист.':''].filter(Boolean).join(' · ');
  }else if(row.service==='mugs'){
   const m=item(c.sku);if(!m)throw Error('Сначала выберите модель кружки.');unknown=m.price===null;known=unknown?0:m.price*c.copies;
-  detail=[m.name,m.series,m.color,m.sku?'Арт. '+m.sku:'Без артикула',c.copies+' шт.'].filter(Boolean).join(' · ');
+  detail=[m.name,m.series,productColor(m),m.sku?'Арт. '+m.sku:'Без артикула',c.copies+' шт.'].filter(Boolean).join(' · ');
  }else{
   unknown=true;detail=[row.service==='gifts'?c.gift:labels[row.service],c.copies+' шт.'].filter(Boolean).join(' · ');
  }
@@ -128,7 +129,14 @@ function release(f){if(f?.url)URL.revokeObjectURL(f.url)}
 function orderText(cart){
  const t=totals(cart);
  return ['FotoMag Smart Order — предварительное задание',...cart.map((r,i)=>{
-  const q=quote(r);return (i+1)+'. '+labels[r.service]+' · '+q.detail+' · Файлов: '+r.fileCount+' · '+(q.unknown?(q.known?q.known+' ₽ + уточнение':'Цену уточним'):q.known+' ₽')+(r.cfg.notes?' · '+r.cfg.notes:'')+(r.hadNotes&&!r.cfg.notes?' · Пожелания надо восстановить':'')+(r.files.length!==r.fileCount?' · Файлы выбрать заново':'')+(r.files.length?'\n   '+r.files.map((f,j)=>(j+1)+') '+f.file.name.replace(/[\r\n]/g,' ') +(r.service==='photos'?' — '+(r.cfg.individual?r.fileCopies[j]:r.cfg.copies)+' экз.':'')).join('\n   '):'')
+  const q=quote(r),m=r.service==='mugs'?item(r.cfg.sku):null;
+  const details=m?'\n   '+[
+   'Товар: '+m.name,'Серия: '+m.series,'Цвет / вариант: '+productColor(m),
+   'Артикул: '+(m.sku||'Без артикула'),
+   typeof m.price==='number'?'Розничная цена за штуку: '+m.price+' ₽':'Стоимость за штуку: Цену уточним',
+   'Ссылка на товар: '+productURL(m)
+  ].join('\n   '):'';
+  return (i+1)+'. '+labels[r.service]+' · '+(m?'Количество: '+r.cfg.copies+' шт.':q.detail)+' · Файлов: '+r.fileCount+' · '+(q.unknown?(q.known?q.known+' ₽ + уточнение':'Цену уточним'):q.known+' ₽')+(r.cfg.notes?' · Пожелания: '+r.cfg.notes:'')+(r.hadNotes&&!r.cfg.notes?' · Пожелания надо восстановить':'')+(r.files.length!==r.fileCount?' · Файлы выбрать заново':'')+details+(r.files.length?'\n   '+r.files.map((f,j)=>(j+1)+') '+f.file.name.replace(/[\r\n]/g,' ') +(r.service==='photos'?' — '+(r.cfg.individual?r.fileCopies[j]:r.cfg.copies)+' экз.':'')).join('\n   '):'')
  }), 'Предварительно: '+t.known+' ₽'+(t.unknown?' + позиции к уточнению':''),'Не подтверждено сотрудником. Не является принятой заявкой.'].join('\n');
 }
 function transferable(cart){
@@ -138,5 +146,5 @@ function transferable(cart){
  if(r.files.length!==r.fileCount||r.files.some(f=>f.bad||(['photos','id'].includes(r.service)&&(!imageExt.has(f.ext)||f.manual))))return {mode:'human',reason:'Выберите файлы заново или согласуйте их со специалистом.'};
  return FotoMagSmartBridge.plan(cart);
 }
-window.FMPro=Object.freeze({kinds,labels,prices,idFormats,dims,enums,def,key,setCatalog,item,skuKey,catalog:()=>catalog,gifts:()=>gifts,config,quote,totals,draft,restore,analyze,quality,release,orderText,transferable});
+window.FMPro=Object.freeze({kinds,labels,prices,idFormats,dims,enums,def,key,setCatalog,item,skuKey,catalog:()=>catalog,gifts:()=>gifts,matchesProduct,productColor,productURL,config,quote,totals,draft,restore,analyze,quality,release,orderText,transferable});
 })();

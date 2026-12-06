@@ -13,6 +13,7 @@ assets/manrope-cyrillic-ext.woff2
 assets/manrope-cyrillic.woff2
 assets/manrope-latin.woff2
 assets/mug-catalog.json
+assets/mug-product.js
 assets/mugs.css
 assets/mugs.js
 assets/mugs/10334.webp

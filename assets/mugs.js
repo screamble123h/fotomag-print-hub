@@ -1,21 +1,11 @@
 (() => {
 'use strict';
 const PAGE=8;
-const itemKey=p=>p.sku||'classic';
+const products=typeof module==='object'&&module.exports&&typeof document==='undefined'?require('./mug-product.js'):window.FMMugProduct;
+const {itemKey,productColor:color,searchText,matchesProduct,productURL}=products;
 const quantity=value=>Math.min(100,Math.max(1,Math.trunc(Number(value))||1));
 const getGroup=name=>{const n=name.toLowerCase();if(n.includes('хамелеон'))return 'Хамелеоны';if(n.includes('термо'))return 'Термокружки';if(n.includes('молочник'))return 'Молочники';if(n.includes('ложк'))return 'С ложкой';if(n.includes('конус')||n.includes('латте'))return 'Конусные';if(n.includes('ручк'))return 'Особые ручки';if(n.includes('stackable')||n.includes('классическая')||n.includes('цветные'))return 'Классические и цветные';return 'Другие серии';};
 const retail=p=>typeof p?.price==='number'?p.price.toLocaleString('ru-RU')+' ₽':'Цену уточним';
-const color=p=>{if(!p.sku)return 'белая';const m=p.name.toLowerCase().match(/белая\s*[/]\s*(белая|голубая|красная|розовая|черная|чёрная|желтая|жёлтая|зелёная|зеленая)/i);return m?'белая / '+m[1]:(p.color||'Цвет уточняется');};
-function searchText(value) {
- return String(value ?? '').toLowerCase().replaceAll('ё', 'е').trim().replace(/\s+/g, ' ');
-}
-function matchesProduct(product, query) {
- const fields = [product.name, product.sku, product.series, product.color];
- const terms = searchText(query).split(' ');
- const haystack = fields.map(searchText).join(' ');
- return terms.every(term => haystack.includes(term));
-}
-function productURL(p,base){const url=new URL('mugs.html',base);url.search='';url.hash='';url.searchParams.set('sku',itemKey(p));return url.href;}
 function orderText(p,qty,note,base){
  if(!p)return '';
  const lines=['Здравствуйте! Хочу заказать кружку с фотографией в FotoMag.','Серия: '+p.series,'Товар: '+p.name,'Цвет / вариант: '+color(p),'Артикул: '+(p.sku||'для классической белой уточняется'),'Количество: '+quantity(qty)+' шт.'];

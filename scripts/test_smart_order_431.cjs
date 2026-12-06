@@ -17,6 +17,7 @@ function environment(url = publicPage) {
   context.window = context;
   context.history = {replaceState(_state, _title, destination) { context.location = new URL(destination, context.location); }};
   vm.createContext(context);
+  vm.runInContext(fs.readFileSync(path.join(root, 'assets/mug-product.js'), 'utf8'), context, {filename: 'mug-product.js'});
   for (const name of ['prices.js', 'bridge.js', 'model.js', 'transfer.js']) vm.runInContext(source(name), context, {filename: name});
   context.FMPro.setCatalog(plain(catalog), gifts);
   return context;

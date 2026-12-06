@@ -12,3 +12,12 @@ html{scroll-padding-bottom:10rem}.pro-shell{color:#000}.pro-shell main{padding-b
 .pro-shell .choicegrid .chip{flex-basis:9em}
 
 #mug-products{grid-template-columns:repeat(auto-fit,minmax(min(100%,9rem),1fr))}
+
+/* Errors stay beside stable inputs; typing never replaces a pending Tab/click. */
+.pro-shell .field-error{display:block;color:#a62323;font-size:.875rem;font-weight:650;line-height:1.45;margin-top:5px}
+.pro-shell input[aria-invalid="true"]{border:2px solid #a62323;background:#fff7f6}
+.file-state{font-size:.875rem;font-weight:700;line-height:1.5}
+.preview-picker{display:flex;flex-wrap:wrap;gap:8px}
+.preview-picker .chip{flex:0 1 3rem;min-width:44px;min-height:44px}
+#preview-file-label{font-size:.875rem;font-weight:700;overflow-wrap:anywhere}
+.channel-links+ .fine{margin-top:12px}

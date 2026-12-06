@@ -61,6 +61,15 @@ class Audit:
         context = self.browser.new_context(viewport={"width": width, "height": 844}, service_workers="block")
         context.route("**/*", self.serve)
         context.on("page", lambda page: page.on("pageerror", lambda error: self.errors.append(str(error))))
+        # Reloads in this isolated regression explicitly exercise loss of memory
+        # bytes. Accept only that browser warning; unexpected confirms still fail.
+        def dialog_handler(dialog):
+            if dialog.type == "beforeunload":
+                dialog.accept()
+            else:
+                self.errors.append("Unexpected dialog: " + dialog.type)
+                dialog.dismiss()
+        context.on("dialog", dialog_handler)
         page = context.new_page()
         try:
             yield context, page
@@ -438,7 +447,8 @@ class Audit:
             self.click(page, "review")
             assert page.locator("#pro-order-text").input_value().count(". ") >= 3
             self.click(page, "send")
-            expect(page.locator('[data-action="transfer"]')).to_be_disabled()
+            expect(page.locator('[data-action="transfer"]')).to_have_count(0)
+            expect(page.locator('[data-route="human"]')).to_have_attribute("aria-pressed", "true")
             page.locator('[data-route="human"]').click()
             expect(page.locator(".channel-links a")).to_have_count(5)
             page.locator('[data-route="bot"]').click()
@@ -571,7 +581,8 @@ class Audit:
             self.layout(page, "16-mug-cart", width)
             self.click(page, "review")
             self.click(page, "send")
-            expect(page.locator('[data-action="transfer"]')).to_be_disabled()
+            expect(page.locator('[data-action="transfer"]')).to_have_count(0)
+            expect(page.locator('[data-route="human"]')).to_have_attribute("aria-pressed", "true")
             page.locator('[data-route="human"]').click()
             expect(page.locator(".channel-links a")).to_have_count(5)
             self.layout(page, "17-mug-manual-handoff", width)
