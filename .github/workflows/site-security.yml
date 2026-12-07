@@ -80,6 +80,17 @@ jobs:
           mkdir "$RUNNER_TEMP/smart431-baseline"
           git archive 831a0cc16ae3611349d44f9b54ffed87d3bc38d3 | tar -x -C "$RUNNER_TEMP/smart431-baseline"
           "$RUNNER_TEMP/fotomag-browser/bin/python" scripts/demo_smart_order_431.py --baseline "$RUNNER_TEMP/smart431-baseline" --baseline-commit 831a0cc16ae3611349d44f9b54ffed87d3bc38d3 --candidate "$GITHUB_WORKSPACE" --output "$RUNNER_TEMP/smart431-demo"
+      - name: Verify Wi-Fi copy, return to order and responsive access
+        run: '"$RUNNER_TEMP/fotomag-browser/bin/python" scripts/test_wifi_434.py --output "$RUNNER_TEMP/wifi434-report"'
+      - name: Retain Wi-Fi acceptance evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: wifi-434-evidence
+          path: ${{ runner.temp }}/wifi434-report
+          retention-days: 7
+          if-no-files-found: warn
+          include-hidden-files: false
       - name: Retain isolated browser evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

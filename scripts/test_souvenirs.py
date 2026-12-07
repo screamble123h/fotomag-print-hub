@@ -52,11 +52,11 @@ def main():
             expect(page.locator("#sheet-title")).to_have_text("Бесплатный Wi‑Fi")
             expect(page.locator(".wifi-creds")).to_contain_text("AGFA")
             expect(page.locator(".wifi-qr")).to_have_attribute("src","assets/wifi-agfa.svg")
-            expect(page.locator("#wifi-connect")).to_have_text("Подключиться")
+            expect(page.locator("#wifi-connect")).to_have_text("Скопировать пароль AGFA")
             page.locator("#wifi-connect").click()
             expect(page.locator("#wifi-connect-help")).to_be_visible()
             expect(page.locator("#wifi-connect-help")).to_contain_text("Пароль скопирован.")
-            expect(page.locator("#wifi-connect-help")).to_contain_text("Откройте настройки Wi-Fi этого телефона")
+            expect(page.locator("#wifi-connect-help")).to_have_text("Пароль скопирован. Откройте настройки Wi-Fi, выберите AGFA и вставьте пароль")
             assert page.evaluate("() => navigator.clipboard.readText()") == "00001111"
             page.locator("#sheet-close").click()
             page.locator("#quick-souvenirs").click()

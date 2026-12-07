@@ -164,13 +164,12 @@ const wifiConnect=event.target.closest('#wifi-connect');
 if(wifiConnect && wifiConnect.closest('#sheet-body')){
 const hint=sheetBody.querySelector('#wifi-connect-help');
 if(!hint)return;
-hint.hidden=false;
-const explain='Откройте настройки Wi-Fi этого телефона, выберите AGFA и введите пароль 00001111. С другого телефона можно отсканировать QR-код выше и подтвердить подключение.';
+hint.textContent='';
+const explain='Не удалось скопировать. Откройте настройки Wi-Fi, выберите AGFA и введите пароль 00001111.';
 const pass='00001111';
 if(navigator.clipboard?.writeText){
 navigator.clipboard.writeText(pass).then(()=>{
-hint.textContent='Пароль скопирован. Откройте настройки Wi-Fi этого телефона, выберите AGFA и вставьте пароль. Дождитесь отметки о подключении в настройках телефона.';
-announce('Пароль AGFA скопирован');
+hint.textContent='Пароль скопирован. Откройте настройки Wi-Fi, выберите AGFA и вставьте пароль';
 }).catch(()=>{ hint.textContent=explain; });
 } else {
 hint.textContent=explain;

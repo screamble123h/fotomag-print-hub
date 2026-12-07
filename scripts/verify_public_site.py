@@ -32,6 +32,8 @@ allowed_hosts={'vk.com','t.me','max.ru','yandex.com','kantstovary-dlja-shkoly-i.
 store_2gis='https://2gis.ru/izhevsk/firm/70000001061965152'
 smart_routes={screen:'assets/smart-order/index.html#fm431='+quote(json.dumps({'v':1,'s':service,'c':cfg},separators=(',',':')),safe='') for screen,service,cfg in (
  ('photos','photos',{}),('id450','id',{'idFormat':'35x45'}),('documents','documents',{}))}
+# Wi-Fi resumes the existing draft without introducing a different service.
+smart_routes['wifi']='assets/smart-order/index.html'
 required_links={
  'bot-vk':'https://vk.com/write-20848548',
  'bot-max':'https://max.ru/id180904019369_bot',
@@ -102,10 +104,13 @@ class Auditor(HTMLParser):
                 errors.append('Unsafe new tab link')
 a=Auditor();a.feed(html)
 smart='href="assets/smart-order/index.html'
-if html.count(smart)!=3 or smart in html.split('<template id="screen-upload">',1)[0]:errors.append('Smart Order links must be limited to internal service screens')
+if html.count(smart)!=len(smart_routes) or smart in html.split('<template id="screen-upload">',1)[0]:errors.append('Smart Order links must be limited to service screens and Wi-Fi return')
 for screen,url in smart_routes.items():
     match=re.search(r'<template id="screen-'+screen+r'">(.*?)</template>',html,re.S)
     if not match or match[1].count(smart)!=1 or match[1].count('href="'+url+'"')!=1:errors.append('Missing scoped Smart Order route: '+screen)
+wifi_return=[link for link in a.links if link.get('id')=='wifi-order']
+if len(wifi_return)!=1 or wifi_return[0].get('href')!=smart_routes['wifi'] or any(key in wifi_return[0] for key in ('data-action','target')):
+    errors.append('Wi-Fi must resume the same-origin order without bypassing its AGFA confirmation')
 if a.main!=1 or a.h1!=1:errors.append('Main/heading hierarchy mismatch')
 if html.count('data-action="photos"')<1 or html.count('data-action="id450"')<1:errors.append('First-screen services missing')
 if len([x for x in a.buttons if 'app-tile' in x.get('class','').split()])!=6:errors.append('Expected exactly 6 smartphone tiles')
