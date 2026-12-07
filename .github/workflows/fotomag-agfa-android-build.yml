@@ -14,6 +14,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: fotomag-agfa-android-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+
 jobs:
   build-apk:
     name: Build Android 11+ APK
@@ -29,10 +33,17 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - name: Gradle 8.13
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.13'
+      - name: Install verified official Gradle 8.13 distribution
+        shell: bash
+        run: |
+          fmGradleZip="$RUNNER_TEMP/gradle-8.13-bin.zip"
+          curl --fail --location --proto '=https' --proto-redir '=https' --tlsv1.2 \
+            --connect-timeout 20 --max-time 180 --retry 2 \
+            --output "$fmGradleZip" https://services.gradle.org/distributions/gradle-8.13-bin.zip
+          # Published independently at https://gradle.org/release-checksums/ (8.13, binary-only).
+          printf '%s  %s\n' '20f1b1176237254a6fc204d8434196fa11a4cfb387567519c61556e8710aed78' "$fmGradleZip" | sha256sum --check
+          unzip -q "$fmGradleZip" -d "$RUNNER_TEMP"
+          printf '%s\n' "$RUNNER_TEMP/gradle-8.13/bin" >> "$GITHUB_PATH"
       - name: Verify installed SDK
         shell: bash
         run: |
