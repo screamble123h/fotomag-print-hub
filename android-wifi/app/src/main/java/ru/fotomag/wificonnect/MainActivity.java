@@ -4,14 +4,16 @@ import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.graphics.Color;
+import android.graphics.Insets;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.net.wifi.WifiNetworkSuggestion;
-import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.view.Gravity;
+import android.view.View;
+import android.view.WindowInsets;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -26,17 +28,32 @@ import java.util.ArrayList;
 public final class MainActivity extends Activity {
     private static final String SSID = "AGFA";
     private static final String PASSWORD = "00001111";
+    private static final String SITE = "https://screamble123h.github.io/fotomag-print-hub/";
+    private static final String STATE_REQUEST = "agfa.request";
+    private static final String STATE_MESSAGE = "agfa.message";
+    private static final String STATE_FROM_SITE = "agfa.fromSite";
     private static final int ADD_AGFA = 114;
     private static final int DARK = Color.rgb(21, 21, 21);
     private static final int YELLOW = Color.rgb(255, 212, 62);
     private TextView message;
-    private boolean showingSystemPrompt;
+    private Button connectButton;
+    private Button returnButton;
+    private WifiRequestState request;
+    private boolean openedFromSite;
 
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         getWindow().setStatusBarColor(DARK);
         getWindow().setNavigationBarColor(DARK);
+        request = WifiRequestState.restore(savedInstanceState == null
+                ? null : savedInstanceState.getString(STATE_REQUEST));
+        openedFromSite = savedInstanceState == null ? isSiteConnectIntent(getIntent())
+                : savedInstanceState.getBoolean(STATE_FROM_SITE, false);
         showUserInterface();
+        renderState();
+        if (savedInstanceState != null && savedInstanceState.containsKey(STATE_MESSAGE)) {
+            message.setText(savedInstanceState.getString(STATE_MESSAGE));
+        }
         if (savedInstanceState == null && isSiteConnectIntent(getIntent())) {
             getWindow().getDecorView().post(this::requestSystemWifiApproval);
         }
@@ -46,15 +63,22 @@ public final class MainActivity extends Activity {
         super.onNewIntent(intent);
         setIntent(intent);
         if (isSiteConnectIntent(intent)) {
+            openedFromSite = true;
+            updateReturnLabel();
             getWindow().getDecorView().post(this::requestSystemWifiApproval);
         }
     }
 
+    @Override protected void onSaveInstanceState(Bundle outState) {
+        outState.putString(STATE_REQUEST, request.stage().name());
+        outState.putString(STATE_MESSAGE, message.getText().toString());
+        outState.putBoolean(STATE_FROM_SITE, openedFromSite);
+        super.onSaveInstanceState(outState);
+    }
+
     private boolean isSiteConnectIntent(Intent intent) {
-        if (intent == null || !Intent.ACTION_VIEW.equals(intent.getAction())) return false;
-        Uri data = intent.getData();
-        return data != null && "fotomagwifi".equals(data.getScheme()) &&
-                "connect".equals(data.getHost());
+        return intent != null && WifiRequestState.isSiteConnectRequest(
+                intent.getAction(), intent.getDataString());
     }
 
     private int dp(int n) {
@@ -75,12 +99,19 @@ public final class MainActivity extends Activity {
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
         scroll.setBackgroundColor(DARK);
+        scroll.setOnApplyWindowInsetsListener((view, insets) -> {
+            Insets bars = insets.getInsets(WindowInsets.Type.systemBars()
+                    | WindowInsets.Type.displayCutout());
+            view.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+            return insets;
+        });
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
         col.setGravity(Gravity.CENTER);
         col.setPadding(dp(25), dp(40), dp(25), dp(40));
         col.addView(label("FotoMag", 37, YELLOW, true));
         TextView heading = label("Бесплатный Wi-Fi", 25, Color.WHITE, true);
+        heading.setAccessibilityHeading(true);
         LinearLayout.LayoutParams headParams = new LinearLayout.LayoutParams(-1,-2);
         headParams.topMargin = dp(19);
         col.addView(heading, headParams);
@@ -90,36 +121,122 @@ public final class MainActivity extends Activity {
         introParams.topMargin = dp(15);
         col.addView(intro,introParams);
 
-        Button button = new Button(this);
-        button.setAllCaps(false);
-        button.setText("Подключиться");
-        button.setTextColor(DARK);
-        button.setTextSize(18);
-        button.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        connectButton = new Button(this);
+        connectButton.setAllCaps(false);
+        connectButton.setText("Подключиться к AGFA");
+        connectButton.setTextColor(DARK);
+        connectButton.setTextSize(18);
+        connectButton.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         GradientDrawable background = new GradientDrawable();
         background.setColor(YELLOW);
         background.setCornerRadius(dp(18));
-        button.setBackground(background);
-        LinearLayout.LayoutParams buttonParams = new LinearLayout.LayoutParams(-1,dp(60));
+        connectButton.setBackground(background);
+        connectButton.setMinHeight(dp(60));
+        connectButton.setPadding(dp(12), dp(12), dp(12), dp(12));
+        LinearLayout.LayoutParams buttonParams = new LinearLayout.LayoutParams(-1,-2);
         buttonParams.topMargin=dp(27);
-        col.addView(button,buttonParams);
-        button.setOnClickListener(v -> requestSystemWifiApproval());
+        col.addView(connectButton,buttonParams);
+        connectButton.setOnClickListener(v -> requestSystemWifiApproval());
 
         message = label("Приложение не запрашивает разрешений на файлы, контакты или местоположение.",
                 14, Color.rgb(209,206,195), false);
+        message.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         LinearLayout.LayoutParams msgParams = new LinearLayout.LayoutParams(-1,-2);
         msgParams.topMargin = dp(20);
         col.addView(message,msgParams);
+        Button settings = secondaryButton("Открыть настройки Wi-Fi");
+        settings.setOnClickListener(v -> openWifiSettings());
+        LinearLayout.LayoutParams settingsParams = new LinearLayout.LayoutParams(-1,-2);
+        settingsParams.topMargin = dp(18);
+        col.addView(settings, settingsParams);
+        returnButton = secondaryButton("");
+        updateReturnLabel();
+        returnButton.setOnClickListener(v -> returnToSite());
+        LinearLayout.LayoutParams returnParams = new LinearLayout.LayoutParams(-1,-2);
+        returnParams.topMargin = dp(8);
+        col.addView(returnButton, returnParams);
         scroll.addView(col);
         setContentView(scroll);
+        scroll.requestApplyInsets();
+    }
+
+    private Button secondaryButton(String text) {
+        Button button = new Button(this);
+        button.setAllCaps(false);
+        button.setText(text);
+        button.setTextSize(16);
+        button.setTextColor(Color.WHITE);
+        button.setMinHeight(dp(48));
+        button.setPadding(dp(12), dp(12), dp(12), dp(12));
+        GradientDrawable background = new GradientDrawable();
+        background.setColor(Color.rgb(48, 48, 48));
+        background.setCornerRadius(dp(12));
+        button.setBackground(background);
+        return button;
+    }
+
+    private void updateReturnLabel() {
+        returnButton.setText(openedFromSite ? "Вернуться к заказу" : "Открыть сайт FotoMag");
+    }
+
+    private void openWifiSettings() {
+        try {
+            startActivity(new Intent(Settings.ACTION_WIFI_SETTINGS));
+        } catch (ActivityNotFoundException | SecurityException ex) {
+            message.setText("Откройте настройки Wi-Fi телефона вручную. Сеть AGFA, пароль 00001111.");
+        }
+    }
+
+    private void returnToSite() {
+        if (openedFromSite) {
+            // Return to the existing browser activity; do not reload its order or open a new tab.
+            finish();
+            return;
+        }
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(SITE))
+                    .addCategory(Intent.CATEGORY_BROWSABLE));
+        } catch (ActivityNotFoundException | SecurityException ex) {
+            message.setText("Не удалось открыть браузер. Вернитесь к сайту FotoMag через список приложений телефона.");
+        }
+    }
+
+    private void renderState() {
+        boolean waiting = request.stage() == WifiRequestState.Stage.WAITING;
+        connectButton.setEnabled(!waiting);
+        connectButton.setAlpha(waiting ? 0.6f : 1f);
+        String text;
+        switch (request.stage()) {
+            case WAITING:
+                text = "Подтвердите сеть AGFA в системном окне Android.";
+                break;
+            case SAVED:
+                text = "Настройки AGFA сохранены. Android запускает подключение. Если интернет не появился, откройте настройки Wi-Fi.";
+                break;
+            case EXISTS:
+                text = "Сеть AGFA уже сохранена. Если телефон не подключился к ней, откройте настройки Wi-Fi и выберите AGFA.";
+                break;
+            case CANCELLED:
+                text = "Вы отменили добавление сети. Подключение не подтверждено. Можно попробовать снова.";
+                break;
+            case FAILED:
+                text = "Android не сохранил сеть AGFA. Повторите попытку или откройте настройки Wi-Fi.";
+                break;
+            case UNCONFIRMED:
+                text = "Android не подтвердил сохранение AGFA. Откройте настройки Wi-Fi и проверьте сеть.";
+                break;
+            case UNAVAILABLE:
+                text = "Не удалось открыть добавление сети. Откройте настройки Wi-Fi: сеть AGFA, пароль 00001111.";
+                break;
+            default:
+                text = "Нажмите «Подключиться к AGFA» и подтвердите сохранение сети в окне Android.";
+        }
+        message.setText(text);
     }
 
     private void requestSystemWifiApproval() {
-        if (showingSystemPrompt) return;
-        if (Build.VERSION.SDK_INT < 30) {
-            message.setText("Требуется Android 11 или новее.");
-            return;
-        }
+        if (!request.begin()) return;
+        renderState();
         try {
             WifiNetworkSuggestion suggestion = new WifiNetworkSuggestion.Builder()
                     .setSsid(SSID)
@@ -129,27 +246,27 @@ public final class MainActivity extends Activity {
             networks.add(suggestion);
             Intent add = new Intent(Settings.ACTION_WIFI_ADD_NETWORKS);
             add.putParcelableArrayListExtra(Settings.EXTRA_WIFI_NETWORK_LIST, networks);
-            if (add.resolveActivity(getPackageManager()) == null) {
-                message.setText("На этом телефоне системное добавление Wi-Fi недоступно.");
-                return;
-            }
-            showingSystemPrompt = true;
-            message.setText("Подтвердите AGFA в системном окне Android.");
+            // Starting the intent does not require package visibility. A resolveActivity()
+            // pre-check can incorrectly hide a working system handler on Android 11+.
             startActivityForResult(add, ADD_AGFA);
         } catch (IllegalArgumentException | ActivityNotFoundException | SecurityException ex) {
-            showingSystemPrompt = false;
-            message.setText("Не удалось открыть добавление AGFA на этом телефоне.");
+            request.unavailable();
+            renderState();
         }
     }
 
     @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode,resultCode,data);
         if (requestCode != ADD_AGFA) return;
-        showingSystemPrompt = false;
-        if (resultCode == RESULT_OK) {
-            message.setText("AGFA сохранена. Android сможет подключаться автоматически, когда сеть доступна. Ручной ввод пароля не требуется.");
-        } else {
-            message.setText("Добавление отменено. Нажмите «Подключиться», чтобы попробовать снова.");
+        ArrayList<Integer> results = null;
+        try {
+            if (data != null) {
+                results = data.getIntegerArrayListExtra(Settings.EXTRA_WIFI_NETWORK_RESULT_LIST);
+            }
+        } catch (RuntimeException ignored) {
+            // Missing or malformed system data must never become a success message.
         }
+        request.complete(resultCode, results);
+        renderState();
     }
 }
