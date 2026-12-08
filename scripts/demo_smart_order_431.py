@@ -223,7 +223,13 @@ def classes(module):
                             before:style(element,'::before'),after:style(element,'::after')})),
                     descendants:elements.map(element=>{
                         const child=element.getBoundingClientRect();
-                        return {tag:element.tagName,x:child.x-r.x,y:child.y-r.y,
+                        const hasBox=element.getClientRects().length>0;
+                        // display:none descendants have an empty 0,0,0,0 rect.
+                        // Subtracting the parent's origin invents movement for
+                        // them. Preserve box presence and all their DOM/styles,
+                        // but only express real layout boxes relative to root.
+                        return {tag:element.tagName,has_layout_box:hasBox,
+                                x:hasBox?child.x-r.x:child.x,y:hasBox?child.y-r.y:child.y,
                                 width:child.width,height:child.height};
                     }),
                     html:node.outerHTML,
@@ -466,7 +472,8 @@ def compare_home(before, after):
 
 def same_descendants(before, after):
     return len(before) == len(after) and all(
-        a["tag"] == b["tag"] and all(abs(a[key] - b[key]) < .02 for key in ("x", "y", "width", "height"))
+        a["tag"] == b["tag"] and a["has_layout_box"] == b["has_layout_box"] and
+        all(abs(a[key] - b[key]) < .02 for key in ("x", "y", "width", "height"))
         for a, b in zip(before, after)
     )
 
