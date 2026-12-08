@@ -190,9 +190,11 @@ public final class MainActivity extends Activity {
     private void chooseSavedNetwork() {
         message.setText("Выберите AGFA в системном списке сетей. Пароль уже сохранён. После выбора вернитесь к заказу.");
         try {
+            // I2407 / Android 16 probe: the legacy WIFI panel listed AGFA but did not switch;
+            // the Internet panel connected after user selection. This is device-specific evidence.
             // The panel lets the user select the saved network. It takes no SSID and
             // returns no connection result; opening or closing it proves no connectivity.
-            startActivity(new Intent(Settings.Panel.ACTION_WIFI));
+            startActivity(new Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY));
         } catch (ActivityNotFoundException | SecurityException ex) {
             openWifiSettings();
         }

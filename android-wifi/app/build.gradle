@@ -8,8 +8,8 @@ android {
         applicationId 'ru.fotomag.wificonnect'
         minSdk 30
         targetSdk 35
-        versionCode 3
-        versionName '1.2-pilot'
+        versionCode 4
+        versionName '1.3-pilot'
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
