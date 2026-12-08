@@ -56,6 +56,11 @@ HOME_COMPONENTS = {
     "dock": "nav.dock",
 }
 HOME_FIXED_POSITION = {"header", "hero", "dock"}
+# The requested row moves following content by 125.5 CSS px. At 1x that changes
+# rasterisation phase and antialiasing even when DOM, styles and geometry match.
+# A separate 2x context turns that offset into 251 whole device pixels without
+# modifying the page or accepting pixel differences. Full-page evidence stays 1x.
+HOME_COMPARISON_DENSITY = 2
 HOME_PROTECTED_ASSETS = (
     "assets/fotomag_logo_official.svg", "assets/home-approved.webp",
     "assets/FotoMag_FACADE_APPROVED_web.webp", "assets/fm.svg",
@@ -108,8 +113,8 @@ def classes(module):
             self.action_routes, self.captures, self.observations = {}, [], {}
 
         @contextmanager
-        def session(self, width=WIDTH):
-            context = self.browser.new_context(viewport={"width": width, "height": HEIGHT}, device_scale_factor=1,
+        def session(self, width=WIDTH, device_scale_factor=1):
+            context = self.browser.new_context(viewport={"width": width, "height": HEIGHT}, device_scale_factor=device_scale_factor,
                                                locale="ru-RU", timezone_id="Europe/Samara",
                                                reduced_motion="reduce", service_workers="block")
             context.route("**/*", self.serve)
@@ -170,10 +175,12 @@ def classes(module):
             with self.session() as (_, page):
                 page.goto(module.PUBLIC, wait_until="load")
                 self.screenshot(page, "00-home-protected", full=True, png=True)
-                self.capture_home_components(page)
                 self.open(page)
                 self.screenshot(page, "01-service-selection")
                 self.screenshot(page, "04-service-cards", full=True)
+            with self.session(device_scale_factor=HOME_COMPARISON_DENSITY) as (_, page):
+                page.goto(module.PUBLIC, wait_until="load")
+                self.capture_home_components(page)
 
         def component_capture(self, page, name, selector):
             component = page.locator(selector)
@@ -206,7 +213,8 @@ def classes(module):
             row = {"name": "00-" + name, "selector": selector, "file": str(file),
                    "sha256": sha(file), "geometry": geometry,
                    "dom_sha256": hashlib.sha256(component.evaluate("node=>node.outerHTML").encode("utf-8")).hexdigest(),
-                   "viewport": {"width": WIDTH, "height": HEIGHT}, "url": page.url}
+                   "viewport": {"width": WIDTH, "height": HEIGHT,
+                                "device_scale_factor": page.evaluate("() => devicePixelRatio")}, "url": page.url}
             self.captures.append(row)
             print(json.dumps({"capture": self.label + "/00-" + name, "bytes": file.stat().st_size}, ensure_ascii=True), flush=True)
             return row
@@ -381,8 +389,10 @@ def compare_protected_home(before, after):
         geometry_equal = geometry_equal and a["geometry"]["in_scroller"] == b["geometry"]["in_scroller"]
         geometry_equal = geometry_equal and abs(b["geometry"]["y"] - a["geometry"]["y"] - expected_shift) < .02
         dom_equal = a["dom_sha256"] == b["dom_sha256"]
-        components[name] = {"status": "IDENTICAL" if pixels["status"] == "IDENTICAL" and dom_equal and geometry_equal else "FAIL",
+        density_equal = a["viewport"]["device_scale_factor"] == b["viewport"]["device_scale_factor"] == HOME_COMPARISON_DENSITY
+        components[name] = {"status": "IDENTICAL" if pixels["status"] == "IDENTICAL" and dom_equal and geometry_equal and density_equal else "FAIL",
                             "selector": HOME_COMPONENTS[name], "pixels": pixels, "dom_equal": dom_equal,
+                            "capture_density_equal": density_equal,
                             "geometry_equal_after_allowed_flow_shift": geometry_equal,
                             "allowed_vertical_shift": expected_shift, "before_geometry": a["geometry"], "after_geometry": b["geometry"]}
     assets = {}
@@ -391,7 +401,8 @@ def compare_protected_home(before, after):
         assets[name] = {"status": "IDENTICAL" if a == b else "FAIL", "before_sha256": a, "after_sha256": b}
     return {"status": "PASS" if all(row["status"] == "IDENTICAL" for row in [*components.values(), *assets.values()]) else "FAIL",
             "components": components, "assets": assets, "following_sections_vertical_shift": flow_shift,
-            "interpretation": "Component PNG bytes, DOM, dimensions, horizontal position and relative vertical spacing must match. Only the uniform vertical shift caused by the owner-requested channel block is allowed."}
+            "component_device_scale_factor": HOME_COMPARISON_DENSITY,
+            "interpretation": "Component PNG bytes at 2x density, DOM, dimensions, horizontal position and relative vertical spacing must match. The uniform 125.5 CSS-pixel flow shift is 251 whole device pixels at this density, avoiding a half-pixel rasterisation-phase difference. Unmodified full-home screenshots retain 1x density."}
 
 
 def main():
