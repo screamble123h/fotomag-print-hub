@@ -61,10 +61,18 @@ HOME_FIXED_POSITION = {"header", "hero", "dock"}
 # CI219/220 showed that DPR alone cannot stabilize it: Blink snaps paint edges in
 # CSS pixels, and locator.screenshot encloses fractional bounds in integer CSS
 # pixels. Strict comparisons therefore use a separate, explicitly registered
-# layout: only the approved changed row receives a temporary bottom margin that
-# restores the baseline flow origin. Raw geometry/DOM/computed styles are checked
-# separately, all original images remain available, and no pixel tolerance is used.
+# layout: the approved changed row receives a temporary bottom margin that
+# restores the baseline flow origin. The replaced old bot panel's own shadow is
+# also removed in that context: its 6px blur paints 38 pixels into the adjacent
+# protected buttons' transparent edge, changing each RGB channel by 1 (CI222).
+# No protected style is changed.
+# Raw geometry/DOM/computed styles are checked separately, all original images
+# remain available, and no pixel tolerance or trimming of edges is used.
 HOME_COMPARISON_DENSITY = 2
+HOME_REGISTRATION_STYLES = {
+    "before": (".fm-panel--bot", "box-shadow"),
+    "after": (".fm-order-choices", "margin-bottom"),
+}
 HOME_PROTECTED_ASSETS = (
     "assets/fotomag_logo_official.svg", "assets/home-approved.webp",
     "assets/FotoMag_FACADE_APPROVED_web.webp", "assets/fm.svg",
@@ -298,33 +306,47 @@ def classes(module):
             raw = self.observations["protected_home_components"]
             reference = self.home_reference if self.home_reference is not None else raw
             original_html = page.locator("html").evaluate("node=>node.outerHTML")
-            changed = page.locator(".fm-order-choices") if self.label == "after" else None
-            original_style = changed.get_attribute("style") if changed is not None else None
+            allowed_selector, allowed_property = HOME_REGISTRATION_STYLES[self.label]
+            changed = page.locator(allowed_selector)
+            expect(changed).to_have_count(1)
+            original_style = changed.get_attribute("style")
+            style_declarations = "node=>Object.fromEntries(Array.from(node.style).map(key=>[key,{value:node.style.getPropertyValue(key),priority:node.style.getPropertyPriority(key)}]))"
+            original_declarations = changed.evaluate(style_declarations)
             delta = reference["services"]["geometry"]["y"] - raw["services"]["geometry"]["y"]
             assert self.label == "before" or self.home_reference is not None, "Candidate needs the captured baseline geometry"
             assert 0 <= delta < HEIGHT, ("Unexpected registration shift", delta)
-            registration = {"scope": "Test-only flow registration inside the owner-approved changed row; not an owner preview.",
-                            "margin_bottom_added_css_px": delta, "allowed_node": ".fm-order-choices" if changed is not None else None,
+            registration = {"scope": "Test-only flow registration and removal of the replaced old panel's overflowing shadow; not an owner preview.",
+                            "margin_bottom_added_css_px": delta, "allowed_node": allowed_selector,
+                            "allowed_style_property": allowed_property,
+                            "replaced_panel_shadow_removed": self.label == "before",
                             "raw_document_sha256": hashlib.sha256(original_html.encode("utf-8")).hexdigest()}
             self.observations["home_capture_registration"] = registration
             try:
-                if changed is not None:
-                    changed.evaluate("""(node,delta)=>{
+                if self.label == "after":
+                    registered_value = changed.evaluate("""(node,delta)=>{
                         const margin=Number.parseFloat(getComputedStyle(node).marginBottom);
                         if (!Number.isFinite(margin)) throw new Error('Invalid registration margin');
-                        node.style.setProperty('margin-bottom',`${margin+delta}px`,'important');
+                        const value=`${margin+delta}px`;
+                        node.style.setProperty('margin-bottom',value,'important');
+                        return value;
                     }""", delta)
+                else:
+                    # Only the replaced panel's shadow spills into the next
+                    # component. Its original paint remains in raw evidence.
+                    changed.evaluate("node=>node.style.setProperty('box-shadow','none','important')")
+                    registered_value = "none"
+                assert only_allowed_style_changed(original_declarations, changed.evaluate(style_declarations),
+                                                  allowed_property, registered_value), "Registration changed an unapproved style property"
+                registration["only_allowed_style_property_changed"] = True
                 # The only DOM change allowed for comparison is that row's style.
                 # A cloned document restores it solely for this exact equality check.
                 registered_html = page.locator("html").evaluate("""(node,original)=>{
                     const clone=node.cloneNode(true);
-                    if (original.allowed) {
-                        const choice=clone.querySelector('.fm-order-choices');
-                        if (original.style===null) choice.removeAttribute('style');
-                        else choice.setAttribute('style',original.style);
-                    }
+                    const choice=clone.querySelector(original.selector);
+                    if (original.style===null) choice.removeAttribute('style');
+                    else choice.setAttribute('style',original.style);
                     return clone.outerHTML;
-                }""", {"allowed": changed is not None, "style": original_style})
+                }""", {"selector": allowed_selector, "style": original_style})
                 assert registered_html == original_html, "Registration changed DOM outside the approved row style"
                 registration["only_allowed_node_changed"] = True
                 page.locator("#screen-scroll").evaluate("node=>{node.scrollTop=0}")
@@ -340,11 +362,10 @@ def classes(module):
                 registration["registered_boundaries_match_baseline"] = True
                 registration["protected_dom_styles_and_internal_layout_unchanged"] = True
             finally:
-                if changed is not None:
-                    changed.evaluate("""(node,style)=>{
-                        if (style===null) node.removeAttribute('style');
-                        else node.setAttribute('style',style);
-                    }""", original_style)
+                changed.evaluate("""(node,style)=>{
+                    if (style===null) node.removeAttribute('style');
+                    else node.setAttribute('style',style);
+                }""", original_style)
                 assert page.locator("html").evaluate("node=>node.outerHTML") == original_html, "Comparison DOM was not restored exactly"
                 registration["original_dom_restored"] = True
                 page.locator("#screen-scroll").evaluate("node=>{node.scrollTop=0}")
@@ -478,6 +499,11 @@ def same_descendants(before, after):
     )
 
 
+def only_allowed_style_changed(before, after, property_name, value):
+    expected = {**before, property_name: {"value": value, "priority": "important"}}
+    return after == expected
+
+
 def compare_protected_home(before, after):
     old = before["observations"]["protected_home_components"]
     new = after["observations"]["protected_home_components"]
@@ -526,14 +552,14 @@ def compare_protected_home(before, after):
     registrations_valid = all(
         side["observations"]["home_capture_registration"][key] is True
         for side in (before, after)
-        for key in ("only_allowed_node_changed", "registered_boundaries_match_baseline",
+        for key in ("only_allowed_node_changed", "only_allowed_style_property_changed", "registered_boundaries_match_baseline",
                     "protected_dom_styles_and_internal_layout_unchanged", "original_dom_restored")
     )
     return {"status": "PASS" if registrations_valid and all(row["status"] == "IDENTICAL" for row in [*components.values(), *assets.values()]) else "FAIL",
             "components": components, "assets": assets, "following_sections_vertical_shift": flow_shift,
             "registration_integrity_verified": registrations_valid,
             "component_device_scale_factor": HOME_COMPARISON_DENSITY,
-            "interpretation": "Raw component DOM, all descendant/pseudo-element computed styles, internal layout, dimensions and relative vertical spacing must match; raw images remain available. For pixel comparison only, a temporary margin inside the approved changed row restores the baseline flow origin. All registered document and viewport boundaries must coincide exactly, protected DOM/styles/internal layout must stay unchanged, and registered PNG bytes must match without tolerance. Full-home owner-preview images retain the original layout at 1x density."}
+            "interpretation": "Raw component DOM, all descendant/pseudo-element computed styles, internal layout, dimensions and relative vertical spacing must match; raw images remain available. For pixel comparison only, a temporary margin inside the approved changed row restores the baseline flow origin, and the replaced old bot panel's own overflowing shadow is removed. No protected element style is changed. All registered document and viewport boundaries must coincide exactly, protected DOM/styles/internal layout must stay unchanged, and registered PNG bytes must match without tolerance. Full-home owner-preview images retain the original layout at 1x density."}
 
 
 def main():
