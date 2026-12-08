@@ -7,8 +7,8 @@ upload: { title: 'Отправить файлы', kicker: 'Без мессенд
 wifi: { title: 'Бесплатный Wi‑Fi', kicker: 'Для гостей FotoMag', icon: 'wifi', route: '#wifi' },
 studio: { title: 'Фото на паспорт', kicker: 'Новая съёмка в FotoMag', icon: 'studio', route: '#id-photo' },
 shop: { title: 'Мини-магазин', kicker: 'Будущий раздел', icon: 'shop', route: '#shop' },
-personal: { title: 'Отправить лично', kicker: 'Без бота · напрямую', icon: 'personal', route: '#personal-contacts' },
-bots: { title: 'Выберите бота', kicker: 'Автоматические заказы', icon: 'bots', route: '#bots' },
+personal: { title: 'Написать сотруднику', kicker: 'Личная связь', icon: 'personal', route: '#personal-contacts' },
+bots: { title: 'Заказать через бота', kicker: 'Автоматическое оформление', icon: 'bots', route: '#bots' },
 location: { title: 'Где мы находимся', kicker: 'FotoMag · Ижевск', icon: 'location', route: '#location' },
 prices: { title: 'Услуги и цены', kicker: 'Прайс FotoMag', icon: 'prices', route: '#prices' },
 help: { title: 'Вопросы и ответы', kicker: 'Помощь клиенту', icon: 'help', route: '#help' }
@@ -198,7 +198,7 @@ announce('Добавьте подпись к отправляемой фотог
 return;
 }
 });
-const pressSelector='button.app-tile,button.tip-banner,button.dock-btn,button.utility-action,button.sheet-main-cta,button.format-option,button.wifi-quick,button.wifi-copy,a.quick-bot';
+const pressSelector='button.fm-order-choice,button.app-tile,button.tip-banner,button.dock-btn,button.utility-action,button.sheet-main-cta,button.format-option,button.wifi-quick,button.wifi-copy,a.quick-bot';
 document.addEventListener('keydown', event=>{
 if(event.key==='Enter' || event.key===' '){
 const btn=event.target.closest(pressSelector);

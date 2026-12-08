@@ -40,6 +40,59 @@ public final class WifiRequestStateTest {
                 Collections.singletonList(ADD_WIFI_RESULT_ALREADY_EXISTS)).stage());
     }
 
+    @Test public void existingResultRequestsThePickerOnlyOnce() {
+        WifiRequestState request = WifiRequestState.restore(null);
+        assertTrue(request.begin());
+        assertTrue(request.complete(RESULT_OK,
+                Collections.singletonList(ADD_WIFI_RESULT_ALREADY_EXISTS)));
+        assertEquals(WifiRequestState.Stage.EXISTS, request.stage());
+        assertFalse(request.complete(RESULT_OK,
+                Collections.singletonList(ADD_WIFI_RESULT_ALREADY_EXISTS)));
+        assertFalse(request.complete(RESULT_OK,
+                Collections.singletonList(ADD_WIFI_RESULT_SUCCESS)));
+        assertEquals(WifiRequestState.Stage.EXISTS, request.stage());
+    }
+
+    @Test public void savedNetworkButtonChoosesInsteadOfResubmittingTheNetwork() {
+        WifiRequestState request = complete(RESULT_OK,
+                Collections.singletonList(ADD_WIFI_RESULT_ALREADY_EXISTS));
+        assertTrue(request.shouldChooseSavedNetwork());
+        assertFalse(request.begin());
+        assertEquals(WifiRequestState.Stage.EXISTS, request.stage());
+    }
+
+    @Test public void restoringExistsDoesNotRequestAnotherAutomaticPicker() {
+        WifiRequestState original = complete(RESULT_OK,
+                Collections.singletonList(ADD_WIFI_RESULT_ALREADY_EXISTS));
+        WifiRequestState restored = WifiRequestState.restore(original.stage().name());
+        // A later explicit button action can open the picker, but a repeated callback cannot.
+        assertTrue(restored.shouldChooseSavedNetwork());
+        assertFalse(restored.complete(RESULT_OK,
+                Collections.singletonList(ADD_WIFI_RESULT_ALREADY_EXISTS)));
+        assertFalse(restored.begin());
+        assertEquals(WifiRequestState.Stage.EXISTS, restored.stage());
+    }
+
+    @Test public void onlyAnExpectedExistingNetworkResultCanRequestThePicker() {
+        WifiRequestState untouched = WifiRequestState.restore(null);
+        assertFalse(untouched.complete(RESULT_OK,
+                Collections.singletonList(ADD_WIFI_RESULT_ALREADY_EXISTS)));
+        for (List<?> results : Arrays.asList(null, Collections.emptyList(),
+                Collections.singletonList(ADD_WIFI_RESULT_SUCCESS),
+                Collections.singletonList(ADD_WIFI_RESULT_ADD_OR_UPDATE_FAILED),
+                Collections.singletonList("2"), Collections.singletonList(9876))) {
+            WifiRequestState request = WifiRequestState.restore(null);
+            assertTrue(request.begin());
+            assertFalse(request.complete(RESULT_OK, results));
+            assertFalse(request.shouldChooseSavedNetwork());
+        }
+        WifiRequestState cancelled = WifiRequestState.restore(null);
+        assertTrue(cancelled.begin());
+        assertFalse(cancelled.complete(RESULT_CANCELED,
+                Collections.singletonList(ADD_WIFI_RESULT_ALREADY_EXISTS)));
+        assertFalse(cancelled.shouldChooseSavedNetwork());
+    }
+
     @Test public void missingMalformedOrExtraResultsNeverBecomeSuccess() {
         List<List<?>> incomplete = Arrays.asList(null, Collections.emptyList(),
                 Collections.singletonList(null), Collections.singletonList("0"),

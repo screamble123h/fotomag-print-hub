@@ -38,6 +38,30 @@ SCREENS = {
     "06-mixed-cart": "Корзина: 700 + 650 + 450 = 1800 ₽",
     "07-order-review": "Проверка заказа перед выбором способа передачи",
 }
+# The owner explicitly replaced the two expanded channel panels on 08.12.2026.
+# Everything outside that block still has to match the approved baseline.
+HOME_COMPONENTS = {
+    "header": ".fm-head",
+    "hero": ".fm-hero-art",
+    "call-and-wifi": ".fm-head-actions",
+    "service-heading": ".service-heading",
+    "services": ".fm-home .app-grid",
+    "address": ".fm-home .fm-addr",
+    "documents": ".fm-extra",
+    "direct-upload": ".quick-upload",
+    "reviews": ".fm-home .reviews",
+    "visit": ".fm-home .visit",
+    "contact": ".fm-home .social-contact",
+    "footer": ".site-foot",
+    "dock": "nav.dock",
+}
+HOME_FIXED_POSITION = {"header", "hero", "dock"}
+HOME_PROTECTED_ASSETS = (
+    "assets/fotomag_logo_official.svg", "assets/home-approved.webp",
+    "assets/FotoMag_FACADE_APPROVED_web.webp", "assets/fm.svg",
+    "assets/manrope-cyrillic-ext.woff2", "assets/manrope-cyrillic.woff2",
+    "assets/manrope-latin.woff2", "assets/mug-catalog.json",
+)
 
 
 def sha(path):
@@ -146,9 +170,80 @@ def classes(module):
             with self.session() as (_, page):
                 page.goto(module.PUBLIC, wait_until="load")
                 self.screenshot(page, "00-home-protected", full=True, png=True)
+                self.capture_home_components(page)
                 self.open(page)
                 self.screenshot(page, "01-service-selection")
                 self.screenshot(page, "04-service-cards", full=True)
+
+        def component_capture(self, page, name, selector):
+            component = page.locator(selector)
+            expect(component).to_have_count(1)
+            component.scroll_into_view_if_needed()
+            page.evaluate("() => document.fonts.ready")
+            component.evaluate("""async node => {
+                await Promise.all(Array.from(node.querySelectorAll('img'), async image => {
+                    let deadline;
+                    try {
+                        await Promise.race([
+                            image.decode(),
+                            new Promise((_, reject) => {
+                                deadline=setTimeout(()=>reject(new Error('Protected component image did not load')),5000);
+                            })
+                        ]);
+                        if (!image.complete || image.naturalWidth<=0) throw new Error('Protected component image is invalid');
+                    } finally { clearTimeout(deadline); }
+                }));
+            }""")
+            geometry = component.evaluate("""node => {
+                const r=node.getBoundingClientRect(), scroller=document.getElementById('screen-scroll');
+                const inScroller=scroller.contains(node);
+                return {x:r.x, y:r.y+(inScroller?scroller.scrollTop:0),
+                        width:r.width, height:r.height, in_scroller:inScroller};
+            }""")
+            assert 0 < geometry["height"] < HEIGHT - 60, (selector, geometry)
+            file = self.output / ("00-" + name + ".png")
+            component.screenshot(path=str(file), type="png", animations="disabled")
+            row = {"name": "00-" + name, "selector": selector, "file": str(file),
+                   "sha256": sha(file), "geometry": geometry,
+                   "dom_sha256": hashlib.sha256(component.evaluate("node=>node.outerHTML").encode("utf-8")).hexdigest(),
+                   "viewport": {"width": WIDTH, "height": HEIGHT}, "url": page.url}
+            self.captures.append(row)
+            print(json.dumps({"capture": self.label + "/00-" + name, "bytes": file.stat().st_size}, ensure_ascii=True), flush=True)
+            return row
+
+        def capture_home_components(self, page):
+            self.observations["protected_home_components"] = {
+                name: self.component_capture(page, "protected-" + name, selector)
+                for name, selector in HOME_COMPONENTS.items()
+            }
+            if self.label == "after":
+                choices = page.locator(".fm-order-choices")
+                expect(choices).to_have_count(1)
+                expect(choices.locator("button")).to_have_count(2)
+                expect(choices.locator("a")).to_have_count(0)
+                bots = choices.locator("#bot-primary-cta")
+                personal = choices.locator("#quick-personal")
+                expect(bots).to_have_attribute("data-action", "bots")
+                expect(personal).to_have_attribute("data-action", "personal")
+                expect(bots.locator("strong")).to_have_text("Заказать через бота")
+                expect(personal.locator("strong")).to_have_text("Написать сотруднику")
+                choices.scroll_into_view_if_needed()
+                left, right = bots.bounding_box(), personal.bounding_box()
+                assert left and right and left["width"] > 0 and right["width"] > 0
+                assert abs(left["y"] - right["y"]) <= 1, (left, right)
+                assert left["x"] + left["width"] <= right["x"] + 1, (left, right)
+                capture = self.component_capture(page, "requested-order-choices", ".fm-order-choices")
+                self.observations["requested_home_change"] = {
+                    "status": "PASS", "owner_request_date": "2026-12-08",
+                    "left": "bots", "right": "personal", "capture": capture,
+                    "scope": "Two channel-choice buttons replace the two expanded panels; dialog channel counts and destinations are checked by the existing UI and public-site gates.",
+                }
+            else:
+                self.observations["previous_home_panels"] = {
+                    "personal": self.component_capture(page, "previous-personal-panel", ".fm-panel--direct"),
+                    "bots": self.component_capture(page, "previous-bot-panel", ".fm-panel--bot"),
+                }
+            page.locator("#screen-scroll").evaluate("node=>{node.scrollTop=0}")
 
         def id_route(self):
             route = "id-40x60-to-send"
@@ -271,6 +366,34 @@ def compare_home(before, after):
             "interpretation": "Equal PNG bytes prove the same rendered pixels. Different PNG bytes require visual review and do not by themselves establish which pixels changed."}
 
 
+def compare_protected_home(before, after):
+    old = before["observations"]["protected_home_components"]
+    new = after["observations"]["protected_home_components"]
+    # All following sections may move only by the same amount as the service grid.
+    # Individual spacing, dimensions, text, links and rendered content stay protected.
+    flow_shift = new["services"]["geometry"]["y"] - old["services"]["geometry"]["y"]
+    components = {}
+    for name in HOME_COMPONENTS:
+        a, b = old[name], new[name]
+        pixels = compare_home(Path(a["file"]), Path(b["file"]))
+        expected_shift = 0 if name in HOME_FIXED_POSITION else flow_shift
+        geometry_equal = all(abs(a["geometry"][key] - b["geometry"][key]) < .02 for key in ("x", "width", "height"))
+        geometry_equal = geometry_equal and a["geometry"]["in_scroller"] == b["geometry"]["in_scroller"]
+        geometry_equal = geometry_equal and abs(b["geometry"]["y"] - a["geometry"]["y"] - expected_shift) < .02
+        dom_equal = a["dom_sha256"] == b["dom_sha256"]
+        components[name] = {"status": "IDENTICAL" if pixels["status"] == "IDENTICAL" and dom_equal and geometry_equal else "FAIL",
+                            "selector": HOME_COMPONENTS[name], "pixels": pixels, "dom_equal": dom_equal,
+                            "geometry_equal_after_allowed_flow_shift": geometry_equal,
+                            "allowed_vertical_shift": expected_shift, "before_geometry": a["geometry"], "after_geometry": b["geometry"]}
+    assets = {}
+    for name in HOME_PROTECTED_ASSETS:
+        a, b = before["source"]["source_sha256"][name], after["source"]["source_sha256"][name]
+        assets[name] = {"status": "IDENTICAL" if a == b else "FAIL", "before_sha256": a, "after_sha256": b}
+    return {"status": "PASS" if all(row["status"] == "IDENTICAL" for row in [*components.values(), *assets.values()]) else "FAIL",
+            "components": components, "assets": assets, "following_sections_vertical_shift": flow_shift,
+            "interpretation": "Component PNG bytes, DOM, dimensions, horizontal position and relative vertical spacing must match. Only the uniform vertical shift caused by the owner-requested channel block is allowed."}
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--baseline", type=Path, required=True)
@@ -312,6 +435,12 @@ def main():
             finally:
                 browser.close()
         report["homepage_pixel_comparison"] = compare_home(output / "before/00-home-protected.png", output / "after/00-home-protected.png")
+        report["homepage_pixel_comparison"].update({
+            "status": "IDENTICAL" if report["homepage_pixel_comparison"]["exact_png_bytes_equal"] else "INTENTIONAL_CHANGE",
+            "intentional_change": {"owner_request_date": "2026-12-08", "scope": "Replace the two expanded channel panels with bots on the left and employee contact on the right; channels appear after choosing a button."},
+            "interpretation": "These are the unmodified full-page before/after captures. Whole-home pixel identity is not required for this explicitly requested layout change; all protected components and assets must pass the separate strict comparison.",
+        })
+        report["homepage_protection"] = compare_protected_home(report["before"], report["after"])
         old_count = len(report["before"]["action_routes"]["id-40x60-to-send"])
         new_count = len(report["after"]["action_routes"]["id-40x60-to-send"])
         report["measured_actions"] = {"route": "id-40x60-to-send", "before": old_count, "after": new_count, "saved": old_count - new_count}
@@ -320,9 +449,9 @@ def main():
             "after": len(report["after"]["action_routes"][route]),
             "saved": len(report["before"]["action_routes"][route]) - len(report["after"]["action_routes"][route])}
             for route in ("photos-entry-to-send", "documents-entry-to-send")]
-        report["status"] = "PASS" if report["homepage_pixel_comparison"]["status"] == "IDENTICAL" else "FAIL"
+        report["status"] = "PASS" if report["homepage_protection"]["status"] == "PASS" and report["after"]["observations"]["requested_home_change"]["status"] == "PASS" else "FAIL"
         if report["status"] == "FAIL":
-            report["failure"] = "The protected homepage PNG files differ. Inspect the captured images; pixel identity is not confirmed."
+            report["failure"] = "A protected homepage component or asset changed beyond the owner-requested channel block. Inspect homepage_protection and the retained before/after component captures."
     except Exception as error:
         report["status"] = "FAIL"
         report["failure"] = str(error)

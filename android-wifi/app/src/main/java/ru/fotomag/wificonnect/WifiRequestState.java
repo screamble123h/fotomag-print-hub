@@ -38,8 +38,13 @@ final class WifiRequestState {
         return stage;
     }
 
+    boolean shouldChooseSavedNetwork() {
+        return stage == Stage.EXISTS;
+    }
+
     boolean begin() {
-        if (stage == Stage.WAITING) return false;
+        // An unchanged saved network is not reconnected by another ADD_NETWORKS request.
+        if (stage == Stage.WAITING || shouldChooseSavedNetwork()) return false;
         stage = Stage.WAITING;
         return true;
     }
@@ -48,27 +53,30 @@ final class WifiRequestState {
         stage = Stage.UNAVAILABLE;
     }
 
-    void complete(int activityResult, List<?> networkResults) {
+    /** Returns a one-time request to show the picker for a newly received EXISTS result. */
+    boolean complete(int activityResult, List<?> networkResults) {
         // Ignore an unsolicited or repeated callback instead of overwriting a result.
-        if (stage != Stage.WAITING) return;
+        if (stage != Stage.WAITING) return false;
         if (activityResult == RESULT_CANCELED) {
             stage = Stage.CANCELLED;
-            return;
+            return false;
         }
         if (activityResult != RESULT_OK || networkResults == null
                 || networkResults.size() != 1 || !(networkResults.get(0) instanceof Integer)) {
             stage = Stage.UNCONFIRMED;
-            return;
+            return false;
         }
         int result = (Integer) networkResults.get(0);
         if (result == ADD_WIFI_RESULT_SUCCESS) {
             stage = Stage.SAVED;
         } else if (result == ADD_WIFI_RESULT_ALREADY_EXISTS) {
             stage = Stage.EXISTS;
+            return true;
         } else if (result == ADD_WIFI_RESULT_ADD_OR_UPDATE_FAILED) {
             stage = Stage.FAILED;
         } else {
             stage = Stage.UNCONFIRMED;
         }
+        return false;
     }
 }

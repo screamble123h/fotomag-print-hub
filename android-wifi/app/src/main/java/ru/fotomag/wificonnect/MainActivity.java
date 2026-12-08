@@ -115,7 +115,7 @@ public final class MainActivity extends Activity {
         LinearLayout.LayoutParams headParams = new LinearLayout.LayoutParams(-1,-2);
         headParams.topMargin = dp(19);
         col.addView(heading, headParams);
-        TextView intro = label("Сеть AGFA. Пароль вводить не нужно. Android попросит подтвердить её сохранение.", 16,
+        TextView intro = label("Сеть AGFA. Пароль вводить не нужно. Для новой сети подтвердите добавление. Если сеть уже сохранена, выберите AGFA в системном списке.", 16,
                 Color.rgb(228,222,205), false);
         LinearLayout.LayoutParams introParams = new LinearLayout.LayoutParams(-1,-2);
         introParams.topMargin = dp(15);
@@ -123,7 +123,7 @@ public final class MainActivity extends Activity {
 
         connectButton = new Button(this);
         connectButton.setAllCaps(false);
-        connectButton.setText("Подключиться к AGFA");
+        connectButton.setText("Подключить AGFA");
         connectButton.setTextColor(DARK);
         connectButton.setTextSize(18);
         connectButton.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
@@ -187,6 +187,17 @@ public final class MainActivity extends Activity {
         }
     }
 
+    private void chooseSavedNetwork() {
+        message.setText("Выберите AGFA в системном списке сетей. Пароль уже сохранён. После выбора вернитесь к заказу.");
+        try {
+            // The panel lets the user select the saved network. It takes no SSID and
+            // returns no connection result; opening or closing it proves no connectivity.
+            startActivity(new Intent(Settings.Panel.ACTION_WIFI));
+        } catch (ActivityNotFoundException | SecurityException ex) {
+            openWifiSettings();
+        }
+    }
+
     private void returnToSite() {
         if (openedFromSite) {
             // Return to the existing browser activity; do not reload its order or open a new tab.
@@ -205,6 +216,8 @@ public final class MainActivity extends Activity {
         boolean waiting = request.stage() == WifiRequestState.Stage.WAITING;
         connectButton.setEnabled(!waiting);
         connectButton.setAlpha(waiting ? 0.6f : 1f);
+        connectButton.setText(request.shouldChooseSavedNetwork()
+                ? "Выбрать AGFA" : "Подключить AGFA");
         String text;
         switch (request.stage()) {
             case WAITING:
@@ -214,7 +227,7 @@ public final class MainActivity extends Activity {
                 text = "Настройки AGFA сохранены. Android запускает подключение. Если интернет не появился, откройте настройки Wi-Fi.";
                 break;
             case EXISTS:
-                text = "Сеть AGFA уже сохранена. Если телефон не подключился к ней, откройте настройки Wi-Fi и выберите AGFA.";
+                text = "AGFA уже сохранена. Нажмите «Выбрать AGFA», затем AGFA в системном списке сетей. Пароль вводить не нужно.";
                 break;
             case CANCELLED:
                 text = "Вы отменили добавление сети. Подключение не подтверждено. Можно попробовать снова.";
@@ -229,12 +242,16 @@ public final class MainActivity extends Activity {
                 text = "Не удалось открыть добавление сети. Откройте настройки Wi-Fi: сеть AGFA, пароль 00001111.";
                 break;
             default:
-                text = "Нажмите «Подключиться к AGFA» и подтвердите сохранение сети в окне Android.";
+                text = "Нажмите «Подключить AGFA». Подтвердите добавление новой сети или выберите AGFA в системном списке, если она уже сохранена.";
         }
         message.setText(text);
     }
 
     private void requestSystemWifiApproval() {
+        if (request.shouldChooseSavedNetwork()) {
+            chooseSavedNetwork();
+            return;
+        }
         if (!request.begin()) return;
         renderState();
         try {
@@ -266,7 +283,10 @@ public final class MainActivity extends Activity {
         } catch (RuntimeException ignored) {
             // Missing or malformed system data must never become a success message.
         }
-        request.complete(resultCode, results);
+        boolean showPicker = request.complete(resultCode, results);
         renderState();
+        // Only a fresh EXISTS result opens the picker automatically. State rendering,
+        // Back, recreation and duplicate callbacks must never reopen it.
+        if (showPicker) chooseSavedNetwork();
     }
 }

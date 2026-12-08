@@ -46,14 +46,7 @@ required_links={
  'location-2gis':store_2gis,
  'map-route':'https://yandex.com/maps/org/fotomag/1005628718/?lang=ru',
  'store-photo-map':'https://yandex.com/maps/org/fotomag/1005628718/?lang=ru',
- 'quick-bot-vk':'https://vk.com/write-20848548',
- 'quick-bot-max':'https://max.ru/id180904019369_bot',
- 'quick-bot-tg':'https://t.me/fotomag_orders_bot',
- 'contact-vk':'https://vk.com/write103477713',
- 'contact-max':'https://max.ru/u/f9LHodD0cOJ4xQH5eXwmG7FE-sm42CyZd4DzqF_2BbIDG9GFNtKI4fbc5LU',
- 'contact-tg':'https://t.me/Gug18aa',
- 'contact-mail':'mailto:kodakprint@yandex.ru?subject=FotoMag%20%E2%80%94%20%D0%BB%D0%B8%D1%87%D0%BD%D0%BE%D0%B5%20%D1%81%D0%BE%D0%BE%D0%B1%D1%89%D0%B5%D0%BD%D0%B8%D0%B5',
- 'contact-sms':'sms:+79124665090',
+
 }
 client_scripts = ['assets/app-shell.js']
 if (ROOT/'sw.js').is_file():
@@ -147,9 +140,22 @@ if 'id="store-photo-map"' not in html or 'assets/FotoMag_FACADE_APPROVED_web.web
 idx_bot=html.find('id="bot-primary-cta"')
 idx_grid=html.find('class="app-grid"')
 if idx_bot < 0 or idx_grid < 0 or idx_bot>idx_grid:errors.append('Primary bot ordering action must be before app tiles')
-if html.count('class="quick-bot"')!=3:errors.append('Direct bot choices under primary action missing')
-if not (0 <= html.find('id="quick-personal"') < idx_bot < idx_grid):errors.append('Direct and bot panels must precede services')
-if html.count('class="fm-link"')!=5:errors.append('Expected five personal channels')
+if not (0 <= idx_bot < html.find('id="quick-personal"') < idx_grid):errors.append('Bot choice must precede personal choice, both before services')
+choices=re.search(r'<section class="fm-order-choices"[^>]*>(.*?)</section>',html,re.S)
+if not choices:
+    errors.append('Two order choices missing')
+else:
+    choice_audit=Auditor();choice_audit.feed(choices[1])
+    if choice_audit.links or [(x.get('id'),x.get('data-action')) for x in choice_audit.buttons]!=[('bot-primary-cta','bots'),('quick-personal','personal')]:
+        errors.append('Homepage must show only the bot and personal choice buttons')
+    if any(x.get('type')!='button' or x.get('aria-haspopup')!='dialog' or x.get('aria-controls')!='sheet' for x in choice_audit.buttons):
+        errors.append('Order choices must open the existing accessible dialog')
+for screen,ids in (('bots',('bot-max','bot-tg','bot-vk')),('personal',('direct-max','direct-tg','direct-vk','direct-email'))):
+    match=re.search(r'<template id="screen-'+screen+r'">(.*?)</template>',html,re.S)
+    channels=Auditor()
+    if match: channels.feed(match[1])
+    if [(x.get('id'),x.get('href')) for x in channels.links]!=[(ident,required_links[ident]) for ident in ids]:
+        errors.append('Incorrect channel count, order or destination in '+screen)
 if not (ROOT/'assets/home-approved.webp').is_file():errors.append('Approved hero and service illustrations missing')
 if len(re.findall(r'data-format="(?:35x45|3x4|4x6)"',html))!=3:errors.append('Three photo formats selector missing')
 if 'id="id-format-summary"' not in html or 'id="copy-order450"' not in html:errors.append('Dynamic format summary and copy control missing')
