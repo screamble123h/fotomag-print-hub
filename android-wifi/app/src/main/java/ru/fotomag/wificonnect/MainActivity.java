@@ -115,7 +115,7 @@ public final class MainActivity extends Activity {
         LinearLayout.LayoutParams headParams = new LinearLayout.LayoutParams(-1,-2);
         headParams.topMargin = dp(19);
         col.addView(heading, headParams);
-        TextView intro = label("Сеть AGFA. Пароль вводить не нужно. Для новой сети подтвердите добавление. Если сеть уже сохранена, выберите AGFA в системном списке.", 16,
+        TextView intro = label("Сеть AGFA. Пароль вводить не нужно. Для новой сети подтвердите добавление. Если сеть уже сохранена, выберите AGFA в настройках Wi-Fi.", 16,
                 Color.rgb(228,222,205), false);
         LinearLayout.LayoutParams introParams = new LinearLayout.LayoutParams(-1,-2);
         introParams.topMargin = dp(15);
@@ -188,16 +188,11 @@ public final class MainActivity extends Activity {
     }
 
     private void chooseSavedNetwork() {
-        message.setText("Выберите AGFA в системном списке сетей. Пароль уже сохранён. После выбора вернитесь к заказу.");
-        try {
-            // I2407 / Android 16 probe: the legacy WIFI panel listed AGFA but did not switch;
-            // the Internet panel connected after user selection. This is device-specific evidence.
-            // The panel lets the user select the saved network. It takes no SSID and
-            // returns no connection result; opening or closing it proves no connectivity.
-            startActivity(new Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY));
-        } catch (ActivityNotFoundException | SecurityException ex) {
-            openWifiSettings();
-        }
+        message.setText("Выберите AGFA в настройках Wi-Fi. Пароль уже сохранён. Затем нажмите «Назад», чтобы вернуться в FotoMag.");
+        // On I2407 / Android 16, the Internet panel reused an unrelated Settings task.
+        // The public Wi-Fi settings screen returned to FotoMag without special flags.
+        // Opening or closing settings does not confirm a connection.
+        openWifiSettings();
     }
 
     private void returnToSite() {
@@ -229,7 +224,7 @@ public final class MainActivity extends Activity {
                 text = "Настройки AGFA сохранены. Android запускает подключение. Если интернет не появился, откройте настройки Wi-Fi.";
                 break;
             case EXISTS:
-                text = "AGFA уже сохранена. Нажмите «Выбрать AGFA», затем AGFA в системном списке сетей. Пароль вводить не нужно.";
+                text = "AGFA уже сохранена. Нажмите «Выбрать AGFA», затем выберите AGFA в настройках Wi-Fi. Пароль вводить не нужно. После выбора нажмите «Назад», чтобы вернуться в FotoMag.";
                 break;
             case CANCELLED:
                 text = "Вы отменили добавление сети. Подключение не подтверждено. Можно попробовать снова.";
@@ -244,7 +239,7 @@ public final class MainActivity extends Activity {
                 text = "Не удалось открыть добавление сети. Откройте настройки Wi-Fi: сеть AGFA, пароль 00001111.";
                 break;
             default:
-                text = "Нажмите «Подключить AGFA». Подтвердите добавление новой сети или выберите AGFA в системном списке, если она уже сохранена.";
+                text = "Нажмите «Подключить AGFA». Подтвердите добавление новой сети или выберите AGFA в настройках Wi-Fi, если она уже сохранена.";
         }
         message.setText(text);
     }
