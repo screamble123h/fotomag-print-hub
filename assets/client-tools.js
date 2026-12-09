@@ -12,6 +12,29 @@
     }
   }
 
+  // The Android browser may open a BROWSABLE system Wi-Fi activity.
+  // A separate copy action stays available; opening Settings proves no connection.
+  if (/Android/i.test(navigator.userAgent)) {
+    const body = document.getElementById('sheet-body');
+    const initWifi = () => {
+      const open = document.getElementById('wifi-open-settings');
+      if (!open || !open.hidden) return;
+      const hint = document.getElementById('wifi-connect-help');
+      open.href = 'intent:#Intent;action=android.settings.WIFI_SETTINGS;category=android.intent.category.BROWSABLE;S.browser_fallback_url=' +
+        encodeURIComponent(location.href.split('#')[0] + '#wifi-help') + ';end';
+      open.hidden = false;
+      document.getElementById('wifi-connect').classList.replace('wifi-connect', 'wifi-copy');
+      hint.textContent = 'Выберите AGFA в списке сетей. Если список не открылся, откройте Настройки → Wi-Fi.';
+      open.addEventListener('click', () => {
+        hint.textContent = 'Выберите AGFA. Если список не открылся: Настройки → Wi-Fi → AGFA. Пароль можно скопировать.';
+      });
+    };
+    if (body) {
+      new MutationObserver(initWifi).observe(body, {childList:true});
+      initWifi();
+    }
+  }
+
   function updateConnection() {
     document.getElementById('offline-note').hidden = navigator.onLine;
     if (navigator.onLine) navigator.serviceWorker?.controller?.postMessage('fotomag-check-storefront');

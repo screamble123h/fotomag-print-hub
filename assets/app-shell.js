@@ -16,7 +16,7 @@ help: { title: 'Вопросы и ответы', kicker: 'Помощь клие�
 '#photo-print':'photos','#photos':'photos','#order450':'id450','#promo450':'id450',
 '#id-photo':'studio','#documents':'documents','#docs':'documents','#shop':'shop','#send-files':'upload',
 '#personal-contacts':'personal','#direct':'personal','#bots':'bots','#location':'location',
-'#prices':'prices','#help':'help','#faq':'help','#wifi':'wifi'
+'#prices':'prices','#help':'help','#faq':'help','#wifi':'wifi','#wifi-help':'wifi'
 });const get=id=>document.getElementById(id);let active='home';let returnFocus=null;let uploadScriptPromise, uploadErrors=0;let uploadViewId=0;function loadUploadScript(src,type){
 return new Promise((resolve,reject)=>{
 const script=document.createElement('script');script.src=src;if(type) script.type=type;script.onload=()=>resolve(script);script.onerror=()=>{script.remove();reject();};document.head.appendChild(script);});}
@@ -240,6 +240,7 @@ sheet.addEventListener('cancel', ()=>leaveUpload());
 window.addEventListener('popstate', ()=>{
 const section=hashRoutes[location.hash];
 const context=historyContext();
+if(section==='wifi' && active==='wifi' && sheet.open && location.hash==='#wifi-help')return;
 if(isValidFormat(context.format)) idFormat=context.format;
 if(section && !openUploadOnLocalFotoMag(section, false, context))
 openView(section, { ...context, setHash: false });

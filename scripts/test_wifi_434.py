@@ -12,7 +12,7 @@ import re
 import subprocess
 import time
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, unquote
 
 from playwright.sync_api import expect, sync_playwright
 from test_responsive import assert_no_horizontal_overflow, assert_sheet_layout
@@ -59,6 +59,7 @@ def wifi_layout(audit, width):
         page.locator("#sheet-close").click()
         trigger = open_wifi(page)
         copy, hint, order = (page.locator(selector) for selector in ("#wifi-connect", "#wifi-connect-help", "#wifi-order"))
+        expect(page.locator("#wifi-open-settings")).to_be_hidden()
         expect(copy).to_have_text("Скопировать пароль AGFA")
         expect(hint).to_have_attribute("role", "status")
         expect(hint).to_have_attribute("aria-live", "polite")
@@ -108,6 +109,38 @@ def wifi_layout(audit, width):
         expect(page.locator("#id-format-summary")).to_contain_text("4×6")
         audit.screen_checks.append({"width": width, "keyboard": "PASS", "overflow": False,
                                     "text_200_percent_checked": width in (390, 768)})
+
+
+def android_settings_handoff(audit):
+    # Emulated UA checks the link and in-page fallback only; the physical
+    # Android OS must separately prove that the browser resolves the activity.
+    with audit.session(width=390) as (context, page):
+        page.add_init_script("Object.defineProperty(navigator,'userAgent',{get:()=> 'Mozilla/5.0 (Linux; Android 16) Chrome/145.0 Mobile Safari/537.36'})")
+        grant_clipboard(context)
+        page.goto(PUBLIC, wait_until="domcontentloaded")
+        page.locator("#quick-id-photo").click()
+        page.locator('[data-format="4x6"]').click()
+        page.locator("#sheet-close").click()
+        open_wifi(page)
+        launch=page.locator("#wifi-open-settings")
+        expect(launch).to_be_visible()
+        expect(launch).to_have_text("Подключиться к Wi-Fi")
+        href=launch.get_attribute("href")
+        assert href.startswith("intent:#Intent;action=android.settings.WIFI_SETTINGS;category=android.intent.category.BROWSABLE;"), href
+        assert unquote(href.split("S.browser_fallback_url=",1)[1].split(";end",1)[0]) == PUBLIC + "#wifi-help"
+        assert_sheet_layout(page, "#wifi-open-settings", "#wifi-connect", "#wifi-order")
+        page.locator("#wifi-connect").click()
+        expect(page.locator("#wifi-connect-help")).to_have_text(SUCCESS)
+        assert page.evaluate("navigator.clipboard.readText()") == "00001111"
+        # Model only the same-document browser fallback; not a native launch.
+        page.evaluate("window.__fmWifiDocument = true; location.hash = '#wifi-help'")
+        expect(page.locator("#sheet")).to_be_visible()
+        assert page.evaluate("window.__fmWifiDocument") is True
+        expect(page.locator("#wifi-open-settings")).to_be_visible()
+        assert "Вы подключены" not in page.locator(".wifi-panel").inner_text()
+        page.locator("#sheet-close").click()
+        page.locator("#quick-id-photo").click()
+        expect(page.locator('[data-format="4x6"]')).to_have_attribute("aria-pressed","true")
 
 
 def clipboard_fallback(audit):
@@ -220,7 +253,7 @@ def main():
     root, output = args.root.resolve(), args.output.resolve()
     assert not output.is_relative_to(root), "Evidence must remain outside source/public inventory"
     output.mkdir(parents=True, exist_ok=True)
-    paths = ("index.html", "assets/app-shell.js", "assets/app-shell.css", "assets/wifi-agfa.svg",
+    paths = ("index.html", "assets/app-shell.js", "assets/client-tools.js", "assets/app-shell.css", "assets/wifi-agfa.svg",
              "assets/smart-order/ui.js", "assets/smart-order/transfer.js")
     report = {"status": "INCOMPLETE", "scope": "Browser UI with isolated HTTP; no live orders or Wi-Fi changes",
               "physical_android": "NOT_TESTED", "physical_iphone": "NOT_TESTED",
@@ -237,6 +270,7 @@ def main():
             audit = Audit(browser, root, output)
             for width in WIDTHS:
                 audit.check(f"434-wifi-layout-keyboard-copy-{width}", lambda width=width: wifi_layout(audit, width))
+            audit.check("434-android-intent-and-same-document-fallback", lambda: android_settings_handoff(audit))
             audit.check("434-clipboard-rejection-absence-recovery", lambda: clipboard_fallback(audit))
             audit.check("434-cart-return-and-explicit-agfa-confirmation", lambda: cart_return_and_handoff(audit))
             assert not audit.errors, audit.errors
