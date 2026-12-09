@@ -18,7 +18,7 @@ from test_responsive import WIDTHS, assert_sheet_layout, check_home_layout, chec
 
 ROOT = Path(__file__).resolve().parents[1]
 FORMATS = (("35x45", "35×45 мм", 8), ("3x4", "3×4 см", 6), ("4x6", "4×6 см", 4))
-GENERAL_NOTE = "Выберите способ связи и прикрепите фотографию или документ в открывшемся приложении."
+GENERAL_NOTE = "Выберите канал, чтобы написать лично Александру."
 PUBLIC_URL = "https://screamble123h.github.io/fotomag-print-hub/"
 LOCAL_FORM = "https://fotomag-izhevsk.dynv6.net:8443/#send-files"
 CAPTURE_POPUPS = """(() => {

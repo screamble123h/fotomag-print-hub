@@ -7,8 +7,8 @@ upload: { title: 'Отправить файлы', kicker: 'Без мессенд
 wifi: { title: 'Бесплатный Wi‑Fi', kicker: 'Для гостей FotoMag', icon: 'wifi', route: '#wifi' },
 studio: { title: 'Фото на паспорт', kicker: 'Новая съёмка в FotoMag', icon: 'studio', route: '#id-photo' },
 shop: { title: 'Мини-магазин', kicker: 'Будущий раздел', icon: 'shop', route: '#shop' },
-personal: { title: 'Написать сотруднику', kicker: 'Личная связь', icon: 'personal', route: '#personal-contacts' },
-bots: { title: 'Заказать через бота', kicker: 'Автоматическое оформление', icon: 'bots', route: '#bots' },
+personal: { title: 'Ручная отправка', kicker: 'Личная связь', icon: 'personal', route: '#personal-contacts' },
+bots: { title: 'Автоматическая отправка', kicker: 'Автоматическое оформление', icon: 'bots', route: '#bots' },
 location: { title: 'Где мы находимся', kicker: 'FotoMag · Ижевск', icon: 'location', route: '#location' },
 prices: { title: 'Услуги и цены', kicker: 'Прайс FotoMag', icon: 'prices', route: '#prices' },
 help: { title: 'Вопросы и ответы', kicker: 'Помощь клиенту', icon: 'help', route: '#help' }
@@ -62,7 +62,7 @@ const note=sheetBody.querySelector('#personal-service-context');const email=shee
 if(copy){copy.hidden=!option;copy.dataset.copy=option?makeOrderText(option):'';}
 if(option){
 if(note) note.textContent=`Фото на документы за 450 ₽. ${option.label} — ${option.count} шт. на 10×15. Прикрепите снимок с любого фона в чате и дождитесь подтверждения.`;if(email) email.href='mailto:kodakprint@yandex.ru?subject='+encodeURIComponent('FotoMag — фото на документы 450 ₽')+'&body='+encodeURIComponent(makeOrderText(option));} else {
-if(note) note.textContent='Выберите способ связи и прикрепите фотографию или документ в открывшемся приложении.';}
+if(note) note.textContent='Выберите канал, чтобы написать лично Александру.';}
 }
 function announce(message){
 if(!toast)return;toast.textContent=message;toast.classList.add('show');clearTimeout(messageTimer);messageTimer=setTimeout(()=>toast.classList.remove('show'), 2200);}
@@ -73,6 +73,7 @@ const isSelected=node.dataset.action===key;node.classList.toggle('is-active', is
 function openView(section, options={}){
 const config=sections[section];const template=get('screen-' + section);if(!config || !template)return;clearTimeout(openTimer);leaveUpload();
 active=section;
+sheet.classList.toggle("fm-pc",section==="personal"||section==="bots");
 sheetKicker.textContent=config.kicker;
 sheetTitle.textContent=config.title;
 sheetBody.replaceChildren(template.content.cloneNode(true));

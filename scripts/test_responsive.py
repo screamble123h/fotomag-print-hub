@@ -53,6 +53,24 @@ def check_home_layout(page):
     expect(choices.locator("#bot-primary-cta strong")).to_have_text("Автоматическая отправка")
     expect(choices.locator("#quick-personal strong")).to_have_text("Ручная отправка")
     expect(page.locator(".fm-home .fm-link, .fm-home .quick-bot")).to_have_count(0)
+    page.mouse.move(1,1)
+    expect(choices).to_have_css("background-color","rgb(0, 0, 0)")
+    for selector, subtitle, hint in (("#bot-primary-cta","Через бота","Выбрать бота"),("#quick-personal","Лично Александру","Выбрать канал")):
+        choice=choices.locator(selector)
+        expect(choice).to_have_css("background-color","rgb(23, 23, 23)")
+        expect(choice.locator("small")).to_have_text(subtitle)
+        expect(choice.locator(".fm-hint")).to_contain_text(hint)
+        choice.scroll_into_view_if_needed()
+        before=choice.bounding_box()
+        choice.hover()
+        page.mouse.down()
+        try:
+            after=choice.bounding_box()
+            assert before==after, (before,after)
+            expect(choice).to_have_css("transform","none")
+        finally:
+            page.mouse.move(1,1)
+            page.mouse.up()
     choices.scroll_into_view_if_needed()
     boxes = choices.locator("button").evaluate_all("els => els.map(el => {const r=el.getBoundingClientRect(); return {x:r.x,y:r.y,right:r.right,height:r.height};})")
     assert abs(boxes[0]["y"]-boxes[1]["y"]) <= 1, boxes
@@ -68,14 +86,16 @@ def check_home_layout(page):
 
 def check_keyboard_dialog(page):
     for trigger_id, title, ids in (
-        ("bot-primary-cta", "Заказать через бота", ("bot-max", "bot-tg", "bot-vk")),
-        ("quick-personal", "Написать сотруднику", ("direct-max", "direct-tg", "direct-vk", "direct-email")),
+        ("bot-primary-cta", "Автоматическая отправка", ("bot-max", "bot-tg", "bot-vk")),
+        ("quick-personal", "Ручная отправка", ("direct-max", "direct-tg", "direct-vk", "direct-email")),
     ):
         trigger = page.locator("#" + trigger_id)
         trigger.focus()
         page.keyboard.press("Enter")
         expect(page.locator("#sheet")).to_be_visible()
         expect(page.locator("#sheet-title")).to_have_text(title)
+        expect(page.locator("#sheet")).to_have_css("background-color","rgb(18, 18, 18)")
+        expect(page.locator("#sheet-body .choice-list a").first).to_have_css("background-color","rgb(34, 34, 34)")
         expect(page.locator("#sheet-body .choice-list a")).to_have_count(len(ids))
         assert page.locator("#sheet-body .choice-list a").evaluate_all("els => els.map(el => el.id)") == list(ids)
         expect(page.locator("#sheet-close")).to_be_focused()
