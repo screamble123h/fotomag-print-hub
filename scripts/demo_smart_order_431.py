@@ -70,8 +70,8 @@ HOME_FIXED_POSITION = {"header", "hero", "dock"}
 # remain available, and no pixel tolerance or trimming of edges is used.
 HOME_COMPARISON_DENSITY = 2
 HOME_REGISTRATION_STYLES = {
-    "before": (".fm-panel--bot", "box-shadow"),
-    "after": (".fm-order-choices", "margin-bottom"),
+    "before": (".fm-panel--bot", ("box-shadow", "margin-bottom")),
+    "after": (".fm-order-choices", ("margin-bottom",)),
 }
 HOME_PROTECTED_ASSETS = (
     "assets/fotomag_logo_official.svg", "assets/home-approved.webp",
@@ -282,9 +282,9 @@ def classes(module):
                 expect(bots).to_have_attribute("data-action", "bots")
                 expect(personal).to_have_attribute("data-action", "personal")
                 expect(bots.locator("strong")).to_have_text("Автоматическая отправка")
-                expect(bots.locator("small")).to_have_text("Заказать через бота")
+                expect(bots.locator("small")).to_have_text("Через бота")
                 expect(personal.locator("strong")).to_have_text("Ручная отправка")
-                expect(personal.locator("small")).to_have_text("Написать сотруднику")
+                expect(personal.locator("small")).to_have_text("Лично Александру")
                 choices.scroll_into_view_if_needed()
                 left, right = bots.bounding_box(), personal.bounding_box()
                 assert left and right and left["width"] > 0 and right["width"] > 0
@@ -292,7 +292,7 @@ def classes(module):
                 assert left["x"] + left["width"] <= right["x"] + 1, (left, right)
                 capture = self.component_capture(page, "requested-order-choices", ".fm-order-choices")
                 self.observations["requested_home_change"] = {
-                    "status": "PASS", "owner_request_date": "2026-12-08",
+                    "status": "PASS", "owner_request_date": "2026-12-09",
                     "left": "bots", "right": "personal", "capture": capture,
                     "scope": "Two channel-choice buttons replace the two expanded panels; dialog channel counts and destinations are checked by the existing UI and public-site gates.",
                 }
@@ -302,43 +302,42 @@ def classes(module):
                     "bots": self.component_capture(page, "previous-bot-panel", ".fm-panel--bot"),
                 }
             page.locator("#screen-scroll").evaluate("node=>{node.scrollTop=0}")
-            self.capture_registered_home(page)
 
-        def capture_registered_home(self, page):
+        def capture_registered_home(self, page, target_y):
             raw = self.observations["protected_home_components"]
-            reference = self.home_reference if self.home_reference is not None else raw
             original_html = page.locator("html").evaluate("node=>node.outerHTML")
-            allowed_selector, allowed_property = HOME_REGISTRATION_STYLES[self.label]
+            allowed_selector, allowed_properties = HOME_REGISTRATION_STYLES[self.label]
             changed = page.locator(allowed_selector)
             expect(changed).to_have_count(1)
             original_style = changed.get_attribute("style")
             style_declarations = "node=>Object.fromEntries(Array.from(node.style).map(key=>[key,{value:node.style.getPropertyValue(key),priority:node.style.getPropertyPriority(key)}]))"
             original_declarations = changed.evaluate(style_declarations)
-            delta = reference["services"]["geometry"]["y"] - raw["services"]["geometry"]["y"]
-            assert self.label == "before" or self.home_reference is not None, "Candidate needs the captured baseline geometry"
+            delta = target_y - raw["services"]["geometry"]["y"]
             assert 0 <= delta < HEIGHT, ("Unexpected registration shift", delta)
             registration = {"scope": "Test-only flow registration and removal of the replaced old panel's overflowing shadow; not an owner preview.",
                             "margin_bottom_added_css_px": delta, "allowed_node": allowed_selector,
-                            "allowed_style_property": allowed_property,
+                            "allowed_style_properties": allowed_properties,
                             "replaced_panel_shadow_removed": self.label == "before",
                             "raw_document_sha256": hashlib.sha256(original_html.encode("utf-8")).hexdigest()}
             self.observations["home_capture_registration"] = registration
             try:
-                if self.label == "after":
-                    registered_value = changed.evaluate("""(node,delta)=>{
+                updates = {}
+                if delta:
+                    updates["margin-bottom"] = changed.evaluate("""(node,delta)=>{
                         const margin=Number.parseFloat(getComputedStyle(node).marginBottom);
                         if (!Number.isFinite(margin)) throw new Error('Invalid registration margin');
-                        const value=`${margin+delta}px`;
+                        const value=(margin+delta)+'px';
                         node.style.setProperty('margin-bottom',value,'important');
-                        return value;
+                        return node.style.getPropertyValue('margin-bottom');
                     }""", delta)
-                else:
-                    # Only the replaced panel's shadow spills into the next
-                    # component. Its original paint remains in raw evidence.
+                if self.label == "before":
                     changed.evaluate("node=>node.style.setProperty('box-shadow','none','important')")
-                    registered_value = "none"
-                assert only_allowed_style_changed(original_declarations, changed.evaluate(style_declarations),
-                                                  allowed_property, registered_value), "Registration changed an unapproved style property"
+                    updates["box-shadow"] = "none"
+                assert set(updates).issubset(allowed_properties), "Unapproved registration property"
+                expected_declarations = {**original_declarations, **{
+                    key: {"value": value, "priority": "important"} for key, value in updates.items()
+                }}
+                assert changed.evaluate(style_declarations) == expected_declarations, "Registration changed an unapproved style property"
                 registration["only_allowed_style_property_changed"] = True
                 # The only DOM change allowed for comparison is that row's style.
                 # A cloned document restores it solely for this exact equality check.
@@ -357,7 +356,10 @@ def classes(module):
                 for name, selector in HOME_COMPONENTS.items():
                     capture = self.component_capture(page, "registered-protected-" + name, selector)
                     registered[name] = capture
-                    assert capture["geometry"] == reference[name]["geometry"], ("Registered boundary differs", name)
+                    expected = {**raw[name]["geometry"]}
+                    if name not in HOME_FIXED_POSITION:
+                        expected["y"] += delta
+                    assert capture["geometry"] == expected, ("Registered boundary differs", name, capture["geometry"], expected)
                     assert capture["dom_sha256"] == raw[name]["dom_sha256"], ("Registration changed protected DOM", name)
                     assert capture["computed_styles_sha256"] == raw[name]["computed_styles_sha256"], ("Registration changed protected computed styles", name)
                     assert same_descendants(capture["descendant_geometry"], raw[name]["descendant_geometry"]), ("Registration changed protected internal layout", name)
@@ -561,7 +563,7 @@ def compare_protected_home(before, after):
             "components": components, "assets": assets, "following_sections_vertical_shift": flow_shift,
             "registration_integrity_verified": registrations_valid,
             "component_device_scale_factor": HOME_COMPARISON_DENSITY,
-            "interpretation": "Raw component DOM, all descendant/pseudo-element computed styles, internal layout, dimensions and relative vertical spacing must match; raw images remain available. For pixel comparison only, a temporary margin inside the approved changed row restores the baseline flow origin, and the replaced old bot panel's own overflowing shadow is removed. No protected element style is changed. All registered document and viewport boundaries must coincide exactly, protected DOM/styles/internal layout must stay unchanged, and registered PNG bytes must match without tolerance. Full-home owner-preview images retain the original layout at 1x density."}
+            "interpretation": "Raw component DOM, all descendant/pseudo-element computed styles, internal layout, dimensions and relative vertical spacing must match; raw images remain available. For pixel comparison only, a temporary nonnegative margin on the smaller changed row aligns both versions at the later flow origin, and the replaced old bot panel's own overflowing shadow is removed. No protected element style is changed. All registered document and viewport boundaries must coincide exactly, protected DOM/styles/internal layout must stay unchanged, and registered PNG bytes must match without tolerance. Full-home owner-preview images retain the original layout at 1x density."}
 
 
 def main():
@@ -596,19 +598,31 @@ def main():
         with sync_playwright() as pw:
             browser = pw.chromium.launch(executable_path=executable, headless=True, args=["--disable-background-networking", "--host-resolver-rules=MAP screamble123h.github.io ~NOTFOUND, MAP fotomag-izhevsk.dynv6.net ~NOTFOUND"])
             try:
+                demos = {}
                 for label, root in (("before", baseline), ("after", candidate)):
                     folder = output / label
                     folder.mkdir(exist_ok=False)
-                    reference = report["before"]["observations"]["protected_home_components"] if label == "after" else None
-                    demo = Demo(browser, root, folder, label, home_reference=reference)
+                    demo = Demo(browser, root, folder, label)
+                    demos[label] = demo
                     report[label] = demo.run()
                     (output / "DEMONSTRATION431.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+                target_y = max(d.observations["protected_home_components"]["services"]["geometry"]["y"] for d in demos.values())
+                for label, demo in demos.items():
+                    with demo.session(device_scale_factor=HOME_COMPARISON_DENSITY) as (_, page):
+                        page.goto(module.PUBLIC, wait_until="load")
+                        page.evaluate("() => document.fonts.ready")
+                        demo.capture_registered_home(page, target_y)
+                    assert not demo.errors, demo.errors
+                    assert not demo.blocked, demo.blocked
+                    assert not any("/api/" in r["url"] for r in demo.requests)
+                    report[label]["request_count"] = len(demo.requests)
+                    assert report[label]["source"]["source_sha256"] == git_info(demo.root)["source_sha256"]
             finally:
                 browser.close()
         report["homepage_pixel_comparison"] = compare_home(output / "before/00-home-protected.png", output / "after/00-home-protected.png")
         report["homepage_pixel_comparison"].update({
             "status": "IDENTICAL" if report["homepage_pixel_comparison"]["exact_png_bytes_equal"] else "INTENTIONAL_CHANGE",
-            "intentional_change": {"owner_request_date": "2026-12-08", "scope": "Replace the two expanded channel panels with bots on the left and employee contact on the right; channels appear after choosing a button."},
+            "intentional_change": {"owner_request_date": "2026-12-09", "scope": "Replace the two expanded channel panels with bots on the left and employee contact on the right; channels appear after choosing a button."},
             "interpretation": "These are the unmodified full-page before/after captures. Whole-home pixel identity is not required for this explicitly requested layout change; all protected components and assets must pass the separate strict comparison.",
         })
         report["homepage_protection"] = compare_protected_home(report["before"], report["after"])
