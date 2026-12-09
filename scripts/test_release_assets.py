@@ -29,6 +29,14 @@ class ReleaseArtifactTests(unittest.TestCase):
         self.assertNotEqual(old, asset_url(self.root, "assets/app-shell.js"))
         self.assertEqual(update(self.root), [])
 
+    def test_worker_only_edit_invalidates_shell(self):
+        worker = self.root / "sw.js"
+        before = worker.read_bytes()
+        worker.write_bytes(before + b"\n// neutral worker change\n")
+        self.assertIn("sw.js", update(self.root))
+        self.assertEqual(update(self.root, write=True), ["sw.js"])
+        self.assertEqual(update(self.root), [])
+
     def test_public_form_matches_actual_policy_revision(self):
         check_consent(self.root)
         policy = self.root / "privacy.html"
