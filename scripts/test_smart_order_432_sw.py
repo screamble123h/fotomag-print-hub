@@ -68,7 +68,7 @@ def old_source(root, old_root, old_ref):
 @contextmanager
 def loopback_site(initial_root):
     """One server whose static source switches; no production proxy exists."""
-    state = {"root": initial_root, "requests": [], "writes": []}
+    state = {"root": initial_root, "requests": [], "writes": [], "overrides": {}}
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *_):
@@ -109,6 +109,8 @@ def loopback_site(initial_root):
                     body = file.read_bytes()
                     mime = {".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".json": "application/json"}.get(
                         file.suffix, mimetypes.guess_type(file.name)[0] or "application/octet-stream")
+            if path in state["overrides"]:
+                body=state["overrides"][path]
             self.send_response(status)
             self.send_header("Content-Type", mime)
             self.send_header("Content-Length", str(len(body)))
@@ -303,6 +305,28 @@ def run(pw, args, old_root, old_commit, output, report):
             install(page, origin)
             clean = verify_cache(page, root, origin, candidate_rev)
             navigation = verify_navigation(page, root, origin)
+            # A current worker must revalidate HTML even before a new worker
+            # is installed. Exercise a complete newer CSS version and an
+            # incomplete deployment; neither may modify cached private data.
+            html=(root/"index.html").read_bytes()
+            css_path="assets/home-v5.css"
+            old_css=(root/css_path).read_bytes()
+            new_css=old_css+b"\n/* FM_TEST_FRESH */"
+            old_hash=hashlib.sha256(old_css).hexdigest()[:16].encode()
+            new_hash=hashlib.sha256(new_css).hexdigest()[:16].encode()
+            marker=css_path.encode()+b"?v="
+            assert marker+old_hash in html
+            new_html=html.replace(marker+old_hash,marker+new_hash)+b"\n<!-- FM_TEST_FRESH -->"
+            try:
+                server["overrides"]={"index.html":new_html,css_path:new_css}
+                response=page.goto(origin+"index.html",wait_until="domcontentloaded")
+                assert response.from_service_worker and response.body()==new_html,"Fresh complete release was hidden by cache"
+                server["overrides"]["index.html"]=new_html.replace(marker+new_hash,marker+b"0000000000000000")
+                response=page.goto(origin+"index.html",wait_until="domcontentloaded")
+                assert response.body()==html,"Incomplete release was not rejected"
+            finally:
+                server["overrides"]={}
+            report["checks"].append({"id":"fresh-navigation-before-worker-update","status":"PASS","invalid_version_fallback":"PASS"})
             exclusions = private_cache_exclusion(page, origin)
             report["checks"].append({"id": "clean-candidate-profile", "status": "PASS", **clean,
                                      "navigation": navigation, "private_fetch_probes": exclusions})
@@ -319,11 +343,13 @@ def run(pw, args, old_root, old_commit, output, report):
         print("PASS seed-old-profile", flush=True)
 
         # Reopen the old profile and keep a real old storefront page open while
-        # switching the server. Never skipWaiting or clear the saved profile.
+        # switching the server. The worker itself may activate after its verified install.
         with profile(pw, executable, profiles / "upgrade", origin, report) as (context, page):
             page.goto(origin + PROBE, wait_until="domcontentloaded")
             page.wait_for_function("() => Boolean(navigator.serviceWorker.controller)")
             old_navigation = verify_navigation(page, old_root, origin)
+            page.wait_for_load_state("load")
+            page.evaluate("() => document.fonts.ready")
             old_document = page.evaluate("""() => {
               window.__fm432OldController=navigator.serviceWorker.controller;
               window.__fm432ControllerChanges=0;
@@ -332,28 +358,58 @@ def run(pw, args, old_root, old_commit, output, report):
             }""")
             server["root"] = root
             page.evaluate("navigator.serviceWorker.getRegistration().then(r=>r.update())")
-            page.wait_for_function("async () => Boolean((await navigator.serviceWorker.getRegistration())?.waiting)")
-            old_cache = verify_cache(page, old_root, origin, old_rev, candidate_rev)
-            candidate_cache = verify_cache(page, root, origin, candidate_rev, old_rev)
+            # The new worker must activate with the original document still
+            # open. Do not clear browser data or force that document to reload.
+            activated=page.evaluate("""async rev => {
+              const deadline=Date.now()+15000;
+              let state;
+              do {
+                const r=await navigator.serviceWorker.getRegistration(), keys=await caches.keys();
+                state={active:r?.active?.state,waiting:r?.waiting?.state??null,
+                  changed:navigator.serviceWorker.controller!==window.__fm432OldController,
+                  changes:window.__fm432ControllerChanges,
+                  caches:keys.filter(x=>x.startsWith('fotomag-public:/:'))};
+                if(state.active==='activated'&&!state.waiting&&state.changed&&state.changes===1&&
+                   state.caches.includes('fotomag-public:/:'+rev))return {ok:true,...state};
+                await new Promise(resolve=>setTimeout(resolve,100));
+              }while(Date.now()<deadline);
+              return {ok:false,...state};
+            }""",candidate_rev)
+            assert activated["ok"],activated
             assert page.evaluate("() => performance.timeOrigin") == old_document, "Open old document unexpectedly navigated"
             assert document_refs(page) == old_navigation["script_css_refs"]
-            # A new controlled tab also uses the still-active old worker while
-            # the first client is open. Its HTML and resource stamps must agree.
-            new_tab = context.new_page()
-            waiting_navigation = verify_navigation(new_tab, old_root, origin)
             continuity = page.evaluate("""() => ({
               same_controller:navigator.serviceWorker.controller===window.__fm432OldController,
               controller_changes:window.__fm432ControllerChanges
             })""")
-            assert continuity == {"same_controller": True, "controller_changes": 0}, continuity
-            assert page.evaluate("""async () => {
-              const r=await navigator.serviceWorker.getRegistration();return r.waiting?.state==='installed'&&r.active?.state==='activated';
-            }""")
-            report["checks"].append({"id": "candidate-waits-for-old-client", "status": "PASS",
-                "old_cache": old_cache, "candidate_waiting_cache": candidate_cache,
-                "open_old_navigation": old_navigation, "new_tab_while_waiting": waiting_navigation,
-                "open_document_unchanged": True, **continuity})
-        print("PASS candidate-waits-for-old-client", flush=True)
+            assert continuity == {"same_controller": False, "controller_changes": 1}, continuity
+            new_tab = context.new_page()
+            fresh_navigation = verify_navigation(new_tab, root, origin)
+            candidate_cache = verify_cache(new_tab, root, origin, candidate_rev)
+            # Old open documents still receive their exact versioned code;
+            # fetch from a neutral controlled page, without relaxing real CSP.
+            new_tab.goto(origin+PROBE, wait_until="domcontentloaded")
+            old_refs=[name for name in old_navigation["script_css_refs"]
+                      if re.search(r"\?v=[a-f0-9]{16}$",name) and name not in fresh_navigation["script_css_refs"]]
+            assert old_refs,"Expected changed versioned assets"
+            for name in old_refs:
+                got=new_tab.evaluate("""async path=>{
+                  const r=await fetch('./'+path), bytes=await r.arrayBuffer();
+                  const hash=await crypto.subtle.digest('SHA-256',bytes);
+                  return {status:r.status,hash:[...new Uint8Array(hash)].map(x=>x.toString(16).padStart(2,'0')).join('')};
+                }""",name)
+                assert got=={"status":200,"hash":source_hash(old_root,name.split('?')[0])},(name,got)
+            legacy=cache_snapshot(new_tab)
+            for entry in legacy:
+                if entry["name"].startswith("fotomag-versioned-code:"):
+                    assert all(re.fullmatch(r"v=[a-f0-9]{16}",urlsplit(x["url"]).query) and
+                      urlsplit(x["url"]).path.startswith("/assets/") and
+                      not urlsplit(x["url"]).path.startswith("/assets/smart-order/") for x in entry["files"])
+            report["checks"].append({"id":"candidate-activates-with-old-client","status":"PASS",
+                "candidate_cache":candidate_cache,"open_old_navigation":old_navigation,
+                "new_tab_current":fresh_navigation,"old_versioned_code_verified":len(old_refs),
+                "open_document_unchanged":True,**continuity})
+        print("PASS candidate-activates-with-old-client",flush=True)
 
         # Closing/reopening that same profile releases the old controlled tabs.
         with profile(pw, executable, profiles / "upgrade", origin, report) as (_, page):

@@ -66,6 +66,8 @@ def update(root, write=False, *, include_worker=True):
         worker = (root / "sw.js").read_bytes()
         if len(SW_STAMP.findall(worker)) != 1:
             raise ValueError("Service-worker shell revision marker missing or ambiguous")
+        # Worker-only logic changes also invalidate the shell; normalize its own stamp.
+        digest.update(b"sw.js\0" + hashlib.sha256(SW_STAMP.sub(rb"\g<1>0000000000000000\g<2>", worker)).digest())
         desired["sw.js"] = SW_STAMP.sub(lambda m: m[1] + digest.hexdigest()[:16].encode() + m[2], worker)
     changes = [name for name, value in desired.items() if (root / name).read_bytes() != value]
     if write:
