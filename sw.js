@@ -1,9 +1,11 @@
 /* Public static storefront only. Never cache order data, file uploads or API responses. */
 'use strict';
-const SHELL_REVISION = 'fc554afe686e1cff';
+const SHELL_REVISION = '2be647febec56eb2';
 const SCOPE = new URL(self.registration.scope);
 const CACHE_PREFIX = 'fotomag-public:' + SCOPE.pathname + ':';
 const CACHE_NAME = CACHE_PREFIX + SHELL_REVISION;
+const LEGACY_NAME = 'fotomag-versioned-code:' + SCOPE.pathname;
+const retiredShells = new Set();
 const PAGES = new Set(['index.html', 'mugs.html', 'souvenirs.html', 'privacy.html']);
 const CODE = new Set([
   'app-shell.css', 'home-v5.css', 'app-shell.js', 'direct-upload.js', 'upload-preview.js', 'upload-preview.css', 'order-session.js',
@@ -24,8 +26,23 @@ function sourceLinks(text) {
   return links;
 }
 
-async function readStatic(path) {
-  const request = new Request(absolute(path), {credentials: 'omit', cache: 'reload', redirect: 'error'});
+function versionOf(path) {
+  const u = new URL(path, SCOPE);
+  const local = u.pathname.slice(SCOPE.pathname.length);
+  return u.origin === SCOPE.origin && u.pathname.startsWith(SCOPE.pathname) &&
+    CODE.has(local) && /^\?v=[a-f0-9]{16}$/.test(u.search) ? u.search.slice(3) : '';
+}
+
+async function validVersion(path, response) {
+  const version = versionOf(path);
+  if (!version) return true;
+  const bytes = await response.clone().arrayBuffer();
+  const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+  return Array.from(hash.slice(0, 8), n => n.toString(16).padStart(2, '0')).join('') === version;
+}
+
+async function readStatic(path, signal) {
+  const request = new Request(absolute(path), {credentials: 'omit', cache: 'reload', redirect: 'error', signal});
   const response = await fetch(request);
   if (!response.ok || response.type !== 'basic' || response.headers.has('Content-Range')) {
     throw Error('Static resource unavailable');
@@ -38,6 +55,7 @@ async function readStatic(path) {
       (pathname.endsWith('.json') && type !== 'application/json')) {
     throw Error('Unexpected static file type');
   }
+  if (!await validVersion(path, response)) throw Error('Static version mismatch');
   return response;
 }
 
@@ -67,13 +85,85 @@ async function installShell() {
   }
 }
 
-self.addEventListener('install', event => event.waitUntil(installShell()));
+// A completed new shell must not wait for an old tab to be closed. Preserve
+// only exact versioned code from open older documents; never reload a client.
+self.addEventListener('install', event => event.waitUntil((async () => {
+  await installShell();
+  await self.skipWaiting();
+})()));
+
 self.addEventListener('activate', event => event.waitUntil((async () => {
   const keys = await caches.keys();
-  await Promise.all(keys.filter(key => key.startsWith(CACHE_PREFIX) && key !== CACHE_NAME)
-    .map(key => caches.delete(key)));
-  // The default waiting lifecycle lets a previous release finish in its open tabs.
+  const old = keys.filter(key => key.startsWith(CACHE_PREFIX) && key !== CACHE_NAME);
+  for (const name of old) retiredShells.add(name);
+  const open = (await self.clients.matchAll({type:'window',includeUncontrolled:true}))
+    .some(client => client.url.startsWith(SCOPE.href));
+  if (open && old.length) {
+    const legacy = await caches.open(LEGACY_NAME);
+    for (const name of old) {
+      const cache = await caches.open(name);
+      for (const request of await cache.keys()) {
+        if (!versionOf(request.url)) continue;
+        const response = await cache.match(request);
+        if (response && await validVersion(request.url,response)) {
+          await legacy.put(request,response);
+        }
+      }
+    }
+  } else if (!open) {
+    await caches.delete(LEGACY_NAME);
+  }
+  await Promise.all(old.map(key => caches.delete(key)));
+  await self.clients.claim();
 })()));
+
+async function cachedCode(cache, path) {
+  const key = absolute(path);
+  const current = await cache.match(key);
+  if (current) return current;
+  if (versionOf(path)) {
+    const legacy = await caches.open(LEGACY_NAME);
+    return legacy.match(key);
+  }
+}
+
+// Revalidate canonical public HTML. If a deployment is in progress, stage
+// only hash-verified code (never HTML or private query strings) before serving
+// that document. A complete installed shell remains the offline fallback.
+async function freshPage(path, cache) {
+  const fallback = await cache.match(absolute(path));
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 5000);
+  try {
+    const fresh = await readStatic(path, controller.signal);
+    const html = await fresh.clone().text();
+    if (fallback && html === await fallback.clone().text()) return fresh;
+    const seen = new Set();
+    let pending = [...sourceLinks(html)];
+    while (pending.length) {
+      const next = new Set();
+      for (const dep of pending) {
+        if (seen.has(dep)) continue;
+        seen.add(dep);
+        if (seen.size > 64 || !versionOf(dep)) throw Error('Incomplete release references');
+        let response = await cachedCode(cache, dep);
+        if (!response) {
+          response = await readStatic(dep, controller.signal);
+          await (await caches.open(LEGACY_NAME)).put(absolute(dep), response.clone());
+        }
+        if (dep.split('?')[0].endsWith('.js')) {
+          for (const child of sourceLinks(await response.clone().text())) next.add(child);
+        }
+      }
+      pending = [...next].filter(dep => !seen.has(dep));
+    }
+    return fresh;
+  } catch {
+    return fallback || Response.error();
+  } finally {
+    clearTimeout(timeout);
+  }
+}
 
 self.addEventListener('fetch', event => {
   const request = event.request;
@@ -86,9 +176,18 @@ self.addEventListener('fetch', event => {
   const assetRequest = (CODE.has(path) && /^([?]v=[a-z0-9]+)?$/.test(url.search)) ||
     (MEDIA.includes(path) && !url.search);
   if (!documentRequest && !assetRequest) return;
-  // Cached documents are canonical public HTML. Private query values never become cache keys.
-  const key = absolute(documentRequest ? path : path + url.search);
-  event.respondWith(caches.open(CACHE_NAME).then(async cache => (await cache.match(key)) || fetch(request)));
+  event.respondWith(caches.open(CACHE_NAME).then(async cache => {
+    if (documentRequest) {
+      // An in-flight request handled by the retired worker can reopen an
+      // empty obsolete cache after activation. Do not retain that race.
+      for (const name of retiredShells) await caches.delete(name);
+      return freshPage(path,cache);
+    }
+    const name=path+url.search;
+    const cached=await cachedCode(cache,name);
+    if (cached) return cached;
+    return versionOf(name) ? readStatic(name) : fetch(request);
+  }));
 });
 
 // navigator.onLine describes the device network, which can be up while this shop is unreachable.
