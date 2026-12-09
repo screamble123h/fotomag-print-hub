@@ -47,9 +47,17 @@ def assert_sheet_layout(page, *controls):
 
 def check_home_layout(page):
     assert_no_horizontal_overflow(page)
-    for selector in (".fm-call", ".fm-wifi", "#quick-bot-vk", "#quick-bot-max", "#quick-bot-tg",
+    choices = page.locator(".fm-order-choices")
+    expect(choices.locator("button")).to_have_count(2)
+    expect(choices.locator("a")).to_have_count(0)
+    expect(page.locator(".fm-home .fm-link, .fm-home .quick-bot")).to_have_count(0)
+    choices.scroll_into_view_if_needed()
+    boxes = choices.locator("button").evaluate_all("els => els.map(el => {const r=el.getBoundingClientRect(); return {x:r.x,y:r.y,right:r.right,height:r.height};})")
+    assert abs(boxes[0]["y"]-boxes[1]["y"]) <= 1, boxes
+    assert boxes[0]["right"] < boxes[1]["x"], boxes
+    assert all(box["height"] >= 44 for box in boxes), boxes
+    for selector in (".fm-call", ".fm-wifi", "#bot-primary-cta",
                      "#quick-personal", "#quick-id-photo", "#direct-upload-primary",
-                     '#contact-max', '#contact-tg', '#contact-vk', '#contact-mail', '#contact-sms',
                      '#quick-documents', '#quick-online-order', '#quick-reviews', '#quick-contacts', '#personal-details',
                      '.dock-btn[data-action="home"]', '.dock-btn[data-action="services"]',
                      '.dock-btn[data-action="bots"]', '.dock-btn[data-action="reviews"]', '.dock-btn[data-action="location"]'):
@@ -57,19 +65,26 @@ def check_home_layout(page):
 
 
 def check_keyboard_dialog(page):
-    trigger = page.locator("#quick-personal")
-    trigger.focus()
-    page.keyboard.press("Enter")
-    expect(page.locator("#sheet")).to_be_visible()
-    expect(page.locator("#sheet-close")).to_be_focused()
-    for selector in ("#direct-vk", "#direct-max", "#direct-email", "#direct-tg"):
-        page.keyboard.press("Tab")
-        expect(page.locator(selector)).to_be_focused()
-    page.keyboard.press("Shift+Tab")
-    expect(page.locator("#direct-email")).to_be_focused()
-    page.keyboard.press("Escape")
-    expect(page.locator("#sheet")).not_to_be_visible()
-    expect(trigger).to_be_focused()
+    for trigger_id, title, ids in (
+        ("bot-primary-cta", "Заказать через бота", ("bot-max", "bot-tg", "bot-vk")),
+        ("quick-personal", "Написать сотруднику", ("direct-max", "direct-tg", "direct-vk", "direct-email")),
+    ):
+        trigger = page.locator("#" + trigger_id)
+        trigger.focus()
+        page.keyboard.press("Enter")
+        expect(page.locator("#sheet")).to_be_visible()
+        expect(page.locator("#sheet-title")).to_have_text(title)
+        expect(page.locator("#sheet-body .choice-list a")).to_have_count(len(ids))
+        assert page.locator("#sheet-body .choice-list a").evaluate_all("els => els.map(el => el.id)") == list(ids)
+        expect(page.locator("#sheet-close")).to_be_focused()
+        for ident in ids:
+            page.keyboard.press("Tab")
+            expect(page.locator("#" + ident)).to_be_focused()
+        page.keyboard.press("Shift+Tab")
+        expect(page.locator("#" + ids[-2])).to_be_focused()
+        page.keyboard.press("Escape")
+        expect(page.locator("#sheet")).not_to_be_visible()
+        expect(trigger).to_be_focused()
 
 
 def check_text_enlargement(page, url):

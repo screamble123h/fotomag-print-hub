@@ -7,8 +7,8 @@ upload: { title: 'Отправить файлы', kicker: 'Без мессенд
 wifi: { title: 'Бесплатный Wi‑Fi', kicker: 'Для гостей FotoMag', icon: 'wifi', route: '#wifi' },
 studio: { title: 'Фото на паспорт', kicker: 'Новая съёмка в FotoMag', icon: 'studio', route: '#id-photo' },
 shop: { title: 'Мини-магазин', kicker: 'Будущий раздел', icon: 'shop', route: '#shop' },
-personal: { title: 'Отправить лично', kicker: 'Без бота · напрямую', icon: 'personal', route: '#personal-contacts' },
-bots: { title: 'Выберите бота', kicker: 'Автоматические заказы', icon: 'bots', route: '#bots' },
+personal: { title: 'Написать сотруднику', kicker: 'Личная связь', icon: 'personal', route: '#personal-contacts' },
+bots: { title: 'Заказать через бота', kicker: 'Автоматическое оформление', icon: 'bots', route: '#bots' },
 location: { title: 'Где мы находимся', kicker: 'FotoMag · Ижевск', icon: 'location', route: '#location' },
 prices: { title: 'Услуги и цены', kicker: 'Прайс FotoMag', icon: 'prices', route: '#prices' },
 help: { title: 'Вопросы и ответы', kicker: 'Помощь клиенту', icon: 'help', route: '#help' }
@@ -16,7 +16,7 @@ help: { title: 'Вопросы и ответы', kicker: 'Помощь клие�
 '#photo-print':'photos','#photos':'photos','#order450':'id450','#promo450':'id450',
 '#id-photo':'studio','#documents':'documents','#docs':'documents','#shop':'shop','#send-files':'upload',
 '#personal-contacts':'personal','#direct':'personal','#bots':'bots','#location':'location',
-'#prices':'prices','#help':'help','#faq':'help','#wifi':'wifi'
+'#prices':'prices','#help':'help','#faq':'help','#wifi':'wifi','#wifi-help':'wifi'
 });const get=id=>document.getElementById(id);let active='home';let returnFocus=null;let uploadScriptPromise, uploadErrors=0;let uploadViewId=0;function loadUploadScript(src,type){
 return new Promise((resolve,reject)=>{
 const script=document.createElement('script');script.src=src;if(type) script.type=type;script.onload=()=>resolve(script);script.onerror=()=>{script.remove();reject();};document.head.appendChild(script);});}
@@ -164,13 +164,12 @@ const wifiConnect=event.target.closest('#wifi-connect');
 if(wifiConnect && wifiConnect.closest('#sheet-body')){
 const hint=sheetBody.querySelector('#wifi-connect-help');
 if(!hint)return;
-hint.hidden=false;
-const explain='Откройте настройки Wi-Fi этого телефона, выберите AGFA и введите пароль 00001111. С другого телефона можно отсканировать QR-код выше и подтвердить подключение.';
+hint.textContent='';
+const explain='Не удалось скопировать. Откройте настройки Wi-Fi, выберите AGFA и введите пароль 00001111.';
 const pass='00001111';
 if(navigator.clipboard?.writeText){
 navigator.clipboard.writeText(pass).then(()=>{
-hint.textContent='Пароль скопирован. Откройте настройки Wi-Fi этого телефона, выберите AGFA и вставьте пароль. Дождитесь отметки о подключении в настройках телефона.';
-announce('Пароль AGFA скопирован');
+hint.textContent='Пароль скопирован. Откройте настройки Wi-Fi, выберите AGFA и вставьте пароль';
 }).catch(()=>{ hint.textContent=explain; });
 } else {
 hint.textContent=explain;
@@ -199,7 +198,7 @@ announce('Добавьте подпись к отправляемой фотог
 return;
 }
 });
-const pressSelector='button.app-tile,button.tip-banner,button.dock-btn,button.utility-action,button.sheet-main-cta,button.format-option,button.wifi-quick,button.wifi-copy,a.quick-bot';
+const pressSelector='button.fm-order-choice,button.app-tile,button.tip-banner,button.dock-btn,button.utility-action,button.sheet-main-cta,button.format-option,button.wifi-quick,button.wifi-copy,a.quick-bot';
 document.addEventListener('keydown', event=>{
 if(event.key==='Enter' || event.key===' '){
 const btn=event.target.closest(pressSelector);
@@ -241,6 +240,7 @@ sheet.addEventListener('cancel', ()=>leaveUpload());
 window.addEventListener('popstate', ()=>{
 const section=hashRoutes[location.hash];
 const context=historyContext();
+if(section==='wifi' && active==='wifi' && sheet.open && location.hash==='#wifi-help')return;
 if(isValidFormat(context.format)) idFormat=context.format;
 if(section && !openUploadOnLocalFotoMag(section, false, context))
 openView(section, { ...context, setHash: false });

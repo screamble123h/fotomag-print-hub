@@ -32,12 +32,17 @@ def main():
             assert page.locator("#quick-personal").evaluate("(el)=>el.compareDocumentPosition(document.querySelector('#quick-souvenirs')) & Node.DOCUMENT_POSITION_FOLLOWING")!=0
             expect(page.locator("a.fm-call")).to_have_attribute("href","tel:+79124665090")
             assert page.locator(".fm-head-actions .fm-wifi").is_visible()
-            expect(page.locator("#contact-mail")).to_contain_text("E-mail")
-            expect(page.locator("#contact-sms")).to_have_attribute("href", "sms:+79124665090")
-            expect(page.locator(".fm-panel--direct .fm-link")).to_have_count(5)
-            expect(page.locator(".fm-panel--bot .quick-bot")).to_have_count(3)
-            expect(page.locator(".fm-panel--direct")).to_have_css("background-color", "rgb(255, 255, 255)")
-            expect(page.locator(".fm-panel--bot")).to_have_css("background-color", "rgb(24, 24, 24)")
+            expect(page.locator(".fm-order-choices button")).to_have_count(2)
+            expect(page.locator(".fm-order-choices a")).to_have_count(0)
+            expect(page.locator("#bot-primary-cta strong")).to_have_text("Заказать через бота")
+            expect(page.locator("#quick-personal strong")).to_have_text("Написать сотруднику")
+            boxes=page.locator(".fm-order-choices button").evaluate_all("els=>els.map(el=>{const r=el.getBoundingClientRect();return {x:r.x,y:r.y,right:r.right};})")
+            assert abs(boxes[0]["y"]-boxes[1]["y"])<=1 and boxes[0]["right"]<boxes[1]["x"],boxes
+            for trigger,ids in (("#bot-primary-cta",["bot-max","bot-tg","bot-vk"]),("#quick-personal",["direct-max","direct-tg","direct-vk","direct-email"])):
+                page.locator(trigger).click()
+                expect(page.locator("#sheet-body .choice-list a")).to_have_count(len(ids))
+                assert page.locator("#sheet-body .choice-list a").evaluate_all("els=>els.map(el=>el.id)")==ids
+                page.locator("#sheet-close").click()
             expect(page.locator(".fm-hero-art")).to_be_visible()
             assert "home-approved.webp" in page.locator(".fm-hero-art").evaluate("el=>getComputedStyle(el).backgroundImage")
             assert page.locator("#screen-scroll").evaluate("el=>el.clientWidth") <= 540
@@ -52,11 +57,11 @@ def main():
             expect(page.locator("#sheet-title")).to_have_text("Бесплатный Wi‑Fi")
             expect(page.locator(".wifi-creds")).to_contain_text("AGFA")
             expect(page.locator(".wifi-qr")).to_have_attribute("src","assets/wifi-agfa.svg")
-            expect(page.locator("#wifi-connect")).to_have_text("Подключиться")
+            expect(page.locator("#wifi-connect")).to_have_text("Скопировать пароль AGFA")
             page.locator("#wifi-connect").click()
             expect(page.locator("#wifi-connect-help")).to_be_visible()
             expect(page.locator("#wifi-connect-help")).to_contain_text("Пароль скопирован.")
-            expect(page.locator("#wifi-connect-help")).to_contain_text("Откройте настройки Wi-Fi этого телефона")
+            expect(page.locator("#wifi-connect-help")).to_have_text("Пароль скопирован. Откройте настройки Wi-Fi, выберите AGFA и вставьте пароль")
             assert page.evaluate("() => navigator.clipboard.readText()") == "00001111"
             page.locator("#sheet-close").click()
             page.locator("#quick-souvenirs").click()
