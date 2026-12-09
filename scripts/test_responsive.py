@@ -50,6 +50,8 @@ def check_home_layout(page):
     choices = page.locator(".fm-order-choices")
     expect(choices.locator("button")).to_have_count(2)
     expect(choices.locator("a")).to_have_count(0)
+    expect(choices.locator("#bot-primary-cta strong")).to_have_text("Автоматическая отправка")
+    expect(choices.locator("#quick-personal strong")).to_have_text("Ручная отправка")
     expect(page.locator(".fm-home .fm-link, .fm-home .quick-bot")).to_have_count(0)
     choices.scroll_into_view_if_needed()
     boxes = choices.locator("button").evaluate_all("els => els.map(el => {const r=el.getBoundingClientRect(); return {x:r.x,y:r.y,right:r.right,height:r.height};})")
