@@ -34,8 +34,10 @@ def main():
             assert page.locator(".fm-head-actions .fm-wifi").is_visible()
             expect(page.locator(".fm-order-choices button")).to_have_count(2)
             expect(page.locator(".fm-order-choices a")).to_have_count(0)
-            expect(page.locator("#bot-primary-cta strong")).to_have_text("Заказать через бота")
-            expect(page.locator("#quick-personal strong")).to_have_text("Написать сотруднику")
+            expect(page.locator("#bot-primary-cta strong")).to_have_text("Автоматическая отправка")
+            expect(page.locator("#bot-primary-cta small")).to_have_text("Заказать через бота")
+            expect(page.locator("#quick-personal strong")).to_have_text("Ручная отправка")
+            expect(page.locator("#quick-personal small")).to_have_text("Написать сотруднику")
             boxes=page.locator(".fm-order-choices button").evaluate_all("els=>els.map(el=>{const r=el.getBoundingClientRect();return {x:r.x,y:r.y,right:r.right};})")
             assert abs(boxes[0]["y"]-boxes[1]["y"])<=1 and boxes[0]["right"]<boxes[1]["x"],boxes
             for trigger,ids in (("#bot-primary-cta",["bot-max","bot-tg","bot-vk"]),("#quick-personal",["direct-max","direct-tg","direct-vk","direct-email"])):

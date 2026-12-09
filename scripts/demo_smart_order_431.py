@@ -281,8 +281,10 @@ def classes(module):
                 personal = choices.locator("#quick-personal")
                 expect(bots).to_have_attribute("data-action", "bots")
                 expect(personal).to_have_attribute("data-action", "personal")
-                expect(bots.locator("strong")).to_have_text("Заказать через бота")
-                expect(personal.locator("strong")).to_have_text("Написать сотруднику")
+                expect(bots.locator("strong")).to_have_text("Автоматическая отправка")
+                expect(bots.locator("small")).to_have_text("Заказать через бота")
+                expect(personal.locator("strong")).to_have_text("Ручная отправка")
+                expect(personal.locator("small")).to_have_text("Написать сотруднику")
                 choices.scroll_into_view_if_needed()
                 left, right = bots.bounding_box(), personal.bounding_box()
                 assert left and right and left["width"] > 0 and right["width"] > 0
