@@ -165,6 +165,23 @@ test('Exact origin handoff rules and non-secret envelope remain intact', () => {
   assert.throws(() => context.FMTransfer.unpack('#fm43=' + encodeURIComponent(JSON.stringify(envelope))));
 });
 
+test('Easy settings-only handoff does not invent a file count or weaken version 1', () => {
+  const r=row('photos',{copies:3},0);
+  const target=new URL(context.FMTransfer.makeURL([r],true));
+  const result=context.FMTransfer.unpack(target.hash);
+  assert.equal(result.row.fileCount,0);
+  assert.equal(result.result.known,null);
+  assert.equal(result.result.fields.printOptions.copies,3);
+  assert.throws(()=>context.FMTransfer.makeURL([r]));
+  assert.throws(()=>context.FMTransfer.makeURL([row('documents',{docFormat:'A3'},0)],true));
+  assert.throws(()=>context.FMTransfer.makeURL([row('photos',{individual:true},0)],true));
+  assert.throws(()=>context.FMTransfer.makeURL([row('photos',{notes:'Private'},0)],true));
+  const envelope=JSON.parse(decodeURIComponent(target.hash.slice('#fm43='.length)));
+  const unpack=x=>context.FMTransfer.unpack('#fm43='+encodeURIComponent(JSON.stringify(x)));
+  assert.throws(()=>unpack({...envelope,v:1}));
+  assert.throws(()=>unpack({...envelope,n:2}));
+  assert.throws(()=>unpack({...envelope,c:{...envelope.c,phone:'PRIVATE'}}));
+});
 test('Entry context accepts only the three supported services and known parameters', () => {
   vm.runInContext(source('entry.js'), context, {filename: 'entry.js'});
   const E = context.FMEntry;

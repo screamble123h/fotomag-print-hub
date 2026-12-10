@@ -1,11 +1,11 @@
-/* Entry context only: no files, contact details, receipt or production operation. */
 (() => {
 'use strict';
+const z0="copies";
 const prefix='#fm431=';
 const fields=Object.freeze({
-photos:['format','paper','method','framing','copies'],
-id:['idFormat','copies'],
-documents:['docFormat','color','sides','scale','pages','lam','copies']
+photos:['format','paper','method','framing',z0],
+id:['idFormat',z0],
+documents:['docFormat','color','sides','scale','pages','lam',z0]
 });
 const error='Не удалось проверить параметры перехода. Ваш текущий заказ сохранён; выберите услугу вручную.';
 function validate(data){

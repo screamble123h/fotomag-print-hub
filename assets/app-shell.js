@@ -157,7 +157,7 @@ return;
 const trigger=event.target.closest('[data-action]');
 if(trigger && (!trigger.closest('#sheet-body') || trigger.hasAttribute('data-sheet-nav'))){
 event.preventDefault();
-if(trigger.id==='quick-online-order'){const u=U()?.getState();if(!u?.hasDraft&&!u?.sending&&!u?.pending&&!u?.receipt)return location.assign('assets/smart-order/index.html');}
+if(trigger.id==='quick-online-order'){const u=U()?.getState();if(!u?.hasDraft&&!u?.sending&&!u?.pending&&!u?.receipt)return location.assign('assets/smart-order/index.html#easy');}
 const orderFormat=trigger.id==='id450-personal' ? formatOptions[idFormat] : undefined;
 navigate(trigger.dataset.action, orderFormat, trigger.dataset.uploadKind);
 return;

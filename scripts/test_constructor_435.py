@@ -20,7 +20,9 @@ def entry(p,origin):
     expect(p.locator('#quick-personal strong')).to_have_text('Ручная отправка')
     p.locator('#quick-online-order').click()
     p.wait_for_function('() => Boolean(window.FMProState)')
-    assert p.url==origin+'assets/smart-order/index.html'
+    assert p.url==origin+'assets/smart-order/index.html#easy'
+    expect(p.locator('#pro-heading')).to_have_text('Быстрый заказ')
+    click(p,'easyAll')
     cards=p.locator('[data-service]')
     expect(cards).to_have_count(8)
     assert cards.evaluate_all('els=>els.slice(0,2).map(e=>e.dataset.service)')==['photos','documents']
