@@ -59,6 +59,7 @@ jobs:
           "$RUNNER_TEMP/fotomag-browser/bin/python" scripts/test_smart_order_431.py --output "$RUNNER_TEMP/smart431-report"
           "$RUNNER_TEMP/fotomag-browser/bin/python" scripts/test_smart_order_432.py --output "$RUNNER_TEMP/smart432-report"
           "$RUNNER_TEMP/fotomag-browser/bin/python" scripts/test_constructor_435.py --output "$RUNNER_TEMP/constructor435-report"
+          "$RUNNER_TEMP/fotomag-browser/bin/python" scripts/test_easy_order.py --output "$RUNNER_TEMP/easy-order-report"
       - name: Verify A07 preview padding, crop edges and source integrity
         run: '"$RUNNER_TEMP/fotomag-browser/bin/python" scripts/test_smart_order_432_preview.py --root "$GITHUB_WORKSPACE" --output "$RUNNER_TEMP/smart432-preview"'
       - name: Verify the previous production profile and service-worker update
@@ -106,6 +107,7 @@ jobs:
             ${{ runner.temp }}/smart433-report
             ${{ runner.temp }}/audit433-report
             ${{ runner.temp }}/constructor435-report
+            ${{ runner.temp }}/easy-order-report
           retention-days: 7
           if-no-files-found: warn
           include-hidden-files: false
