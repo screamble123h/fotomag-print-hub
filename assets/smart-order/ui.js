@@ -200,7 +200,7 @@ function duplicate(f){return !!f.hash&&files.filter(x=>x.hash===f.hash).length>1
 function fileList(){
 return files.map((f,i)=>{
 const q=M.quality(f,service,cfg);
-return '<div class="filecard"><div class="thumb">'+(f.url?'<img src="'+esc(f.url)+'" alt="Предпросмотр файла">':'<b>'+esc(f.ext.toUpperCase())+'</b>')+'</div><div class="fileinfo"><b>'+esc(f.file.name)+'</b><small>'+Math.ceil(f.size/1024)+' КиБ</small><span class="'+q.severity+'">'+esc(q.text)+'</span>'+(duplicate(f)?'<span class="warn">Дубликат сохранён</span>':'')+(service==='photos'&&!cfg.individual?'<small data-count>Экземпляров: '+cfg.copies+'</small>':'')+(service==='photos'&&cfg.individual?quantity('data-file-copies="'+i+'"','file-'+i,'Экземпляров: '+f.file.name,copies[i]):'')+'</div>'+b('removeFile','×','remove','data-index="'+i+'" aria-label="Убрать файл: '+esc(f.file.name)+'"')+'</div>';
+return '<div class="filecard"><div class="thumb">'+(f.url?'<img src="'+esc(f.url)+'" alt="Предпросмотр файла">':'<b>'+esc(f.ext.toUpperCase())+'</b>')+'</div><div class="fileinfo"><b>'+esc(f.file.name)+'</b><small>'+Math.ceil(f.size/1024)+' КиБ</small><span class="'+q.severity+'">'+esc(q.text)+'</span>'+(duplicate(f)?'<span class="warn">Совпадают байты</span>':'')+(service==='photos'&&!cfg.individual?'<span data-count>Экземпляров: '+cfg.copies+'</span>':'')+(service==='photos'&&cfg.individual?quantity('data-file-copies="'+i+'"','file-'+i,'Экземпляров: '+f.file.name,copies[i]):'')+'</div>'+b('removeFile','×','remove','data-index="'+i+'" aria-label="Убрать файл: '+esc(f.file.name)+'"')+'</div>';
 }).join('');
 }
 function fileScreen(){
