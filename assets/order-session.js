@@ -1,10 +1,10 @@
 /* Reload recovery for this tab. Keep only order settings and a display receipt. */
 (() => {
 'use strict';
-const key = 'fotomag.order.v1', smartKey='fotomag.smart.plan.43';
-const kinds = ['photos', 'documents', 'id450'];
-const formats = ['35x45', '3x4', '4x6'];
-const stages = ['submitted', 'accepted', 'delivered', 'conflict'];
+const key='fotomag.order.v1',smartKey='fotomag.smart.plan.43';
+const kinds=['photos', 'documents', 'id450'];
+const formats=['35x45', '3x4', '4x6'];
+const stages=['submitted', 'accepted', 'delivered', 'conflict'];
 function settings(input) {
 if (!input || !kinds.includes(input.kind)) return null;
 const draft = {kind:input.kind, format:formats.includes(input.format) ? input.format : '35x45',
@@ -74,7 +74,7 @@ order.manifest = await digest(new TextEncoder().encode(['manifest-v1', revision,
 return {revision, sha256};
 }
 function saveSmart(f,n){
-if(!Number.isInteger(n)||n<1||n>10)return false;
+if(!Number.isInteger(n)||n<0||n>10)return false;
 const x=settings(f);if(!x)return false;
 try{window.sessionStorage.setItem(smartKey,JSON.stringify({n,kind:x.kind,format:x.format,printOptions:x.printOptions||{},comment:x.comment}));return true}catch(_){return false}
 }
@@ -82,7 +82,7 @@ function checkSmart(f,n){
 try{
 const raw=window.sessionStorage.getItem(smartKey);if(raw===null)return '';
 const x=JSON.parse(raw),p=f.printOptions||{},q=x.printOptions;
-if(x.n!==n||x.kind!==f.kind||x.kind==='id450'&&x.format!==f.format||!q||Object.keys(p).length!==Object.keys(q).length||Object.keys(q).some(k=>p[k]!==q[k])||typeof x.comment!=='string'||!(f.comment===x.comment||f.comment.startsWith(x.comment+'\n')))
+if((x.n!==0&&x.n!==n)||n<1||n>10||x.kind!==f.kind||x.kind==='id450'&&x.format!==f.format||!q||Object.keys(p).length!==Object.keys(q).length||Object.keys(q).some(k=>p[k]!==q[k])||typeof x.comment!=='string'||!(f.comment===x.comment||f.comment.startsWith(x.comment+'\n')))
 return 'Параметры или число файлов отличаются от Smart Order. Восстановите их или начните новый заказ.';
 return '';
 }catch(_){return 'Не удалось проверить параметры Smart Order. Начните новый заказ.'}

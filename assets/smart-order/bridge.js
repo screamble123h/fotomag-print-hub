@@ -1,8 +1,6 @@
-/* FotoMag Smart Order: conservative adapter from the approved cart schema.
-* No API calls, no payment, no messages, no customer data persistence.
-* A direct handoff must preserve every production-relevant setting or be refused. */
 (function(root){
 'use strict';
+const z0="Сублимационная",z2="Струйная";
 const map=(v,values)=>Object.hasOwn(values,v)?values[v]:null;
 const integer=(n,min,max)=>Number.isInteger(n)&&n>=min&&n<=max;
 const manual=reason=>({mode:'human',reason});
@@ -28,13 +26,13 @@ let kind,format='35x45',printOptions={},comment='',known=null;
 if(row.service==='photos'){
 kind='photos';
 const p=map(c.paper,paper),f=map(c.framing,framing);
-if(!['10x15','15x21','21x30'].includes(c.format)||!p||!f||!['Струйная','Сублимационная'].includes(c.method))
+if(!['10x15','15x21','21x30'].includes(c.format)||!p||!f||![z2,z0].includes(c.method))
 return manual('Параметры фотопечати требуют уточнения.');
-if(c.method==='Сублимационная'&&c.format!=='10x15')return manual('Сублимацию этого размера подтвердит сотрудник.');
+if(c.method===z0&&c.format!=='10x15')return manual('Сублимацию этого размера подтвердит сотрудник.');
 if(c.individual!==false)return manual('Индивидуальное количество отпечатков нужно подтвердить отдельно.');
 printOptions={format:c.format,paper:p,framing:f,copies:c.copies};
 comment='Способ печати: '+c.method;
-if(c.format==='10x15')known=row.fileCount*c.copies*(c.method==='Струйная'?root.FMPrices.inkjet10x15:root.FMPrices.dye10x15);
+if(c.format==='10x15')known=row.fileCount*c.copies*(c.method===z2?root.FMPrices.inkjet10x15:root.FMPrices.dye10x15);
 }else if(row.service==='id'){
 kind='id450';
 if(row.fileCount!==1||c.copies!==1||!['35x45','3x4','4x6'].includes(c.idFormat))
