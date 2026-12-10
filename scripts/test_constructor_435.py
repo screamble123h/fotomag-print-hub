@@ -61,6 +61,13 @@ def main():
                     expect(p.locator('[data-set="paper"]')).to_have_count(2)
                     expect(p.locator('[data-set="method"]')).to_have_count(2)
                     expect(p.locator('details.fm-ph summary')).to_be_visible()
+                    q=p.locator('.qty').filter(has=p.locator('[data-config="copies"]'))
+                    q.locator('[data-value="1"]').click()
+                    expect(p.locator('[data-config="copies"]')).to_have_value('2')
+                    assert state(p)['cfg']['copies']==2
+                    expect(p.locator('#pro-quote-slot')).to_contain_text('70')
+                    q.locator('[data-value="-1"]').click()
+                    assert state(p)['cfg']['copies']==1
                     select(p,'method','Сублимационная')
                     expect(p.locator('#pro-quote-slot')).to_contain_text('55')
                     select(p,'format','15x21')
@@ -108,7 +115,10 @@ def main():
                 add(p,'FM_TEST_NE_PRINT_435_2.png',neutral_png(32,48,(3,2,1)))
                 click(p,'params')
                 p.locator('[data-config="individual"]').check()
-                p.locator('[data-file-copies="0"]').fill('2')
+                p.locator('[data-file-copies="0"]').fill('1')
+                q=p.locator('.qty').filter(has=p.locator('[data-file-copies="0"]'))
+                q.locator('[data-value="1"]').click()
+                expect(p.locator('[data-file-copies="0"]')).to_have_value('2')
                 p.locator('[data-file-copies="1"]').fill('4')
                 click(p,'saveRow')
                 assert state(p)['cart'][0]['fileCopies']==[2,4]
