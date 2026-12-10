@@ -186,7 +186,7 @@ def documents(audit, candidate):
         page.locator('[data-config="lam"]').fill("2")
         page.locator('[data-config="lam"]').press("Tab")
         expect(page.locator("#pro-quote-slot")).to_contain_text("300 ₽")
-        page.locator('[data-config="docFormat"]').select_option("A3")
+        page.locator('[data-set="docFormat"][data-value="A3"]').click()
         expect(page.locator('[data-config="lam"]').locator("..")).to_contain_text("Ламинация A3")
         expect(page.locator('[data-config="lam"]')).to_have_value("2")
         expect(page.locator("#pro-quote-slot")).to_contain_text("цену уточним")
