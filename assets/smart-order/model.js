@@ -150,7 +150,7 @@ typeof m.price==='number'?'Розничная цена за штуку: '+m.pric
 'Ссылка на товар: '+productURL(m)
 ].join('\n   '):'';
 return (i+1)+'. '+labels[r.service]+' · '+(m?'Количество: '+r.cfg.copies+' шт.':q.detail)+' · Файлов: '+r.fileCount+' · '+(q.unknown?(q.known?q.known+' ₽ + уточнение':'Цену уточним'):q.known+' ₽')+(r.cfg.notes?' · Пожелания: '+r.cfg.notes:'')+(r.hadNotes&&!r.cfg.notes?' · Пожелания надо восстановить':'')+(r.files.length!==r.fileCount?' · Файлы выбрать заново':'')+details+(r.files.length?'\n   '+r.files.map((f,j)=>(j+1)+') '+f.file.name.replace(/[\r\n]/g,' ') +(r.service==='photos'?' — '+(r.cfg.individual?r.fileCopies[j]:r.cfg.copies)+' экз.':'')).join('\n   '):'')
-}), 'Предварительно: '+t.known+' ₽'+(t.unknown?' + позиции к уточнению':''),'Не подтверждено сотрудником. Не является принятой заявкой.'].join('\n');
+}), 'Предварительно: '+(t.unknown?(t.known?t.known+' ₽ + позиции к уточнению':'Цену уточним'):t.known+' ₽'),'Не подтверждено сотрудником. Не является принятой заявкой.'].join('\n');
 }
 function transferable(cart){
 if(!Array.isArray(cart)||cart.length!==1)return {mode:'human',reason:'Все позиции смешанного заказа передаются сотруднику одним заданием, не теряются.'};

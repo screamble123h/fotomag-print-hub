@@ -65,6 +65,9 @@ test('Known cart total is 1800; unknown price is not free', () => {
   assert.equal(M.totals(cart).unknown, true);
   assert.match(M.orderText(cart), /Цену уточним/);
   assert.match(M.orderText(cart), /позиции к уточнению/);
+  const onlyUnknown=M.orderText([row('documents')]);
+  assert.match(onlyUnknown,/Предварительно: Цену уточним/);
+  assert.doesNotMatch(onlyUnknown,/Предварительно: 0 ₽/);
   assert.equal(context.FotoMagSmartBridge.plan(cart).mode, 'human');
 });
 
