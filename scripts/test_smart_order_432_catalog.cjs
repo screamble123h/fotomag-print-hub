@@ -85,7 +85,8 @@ test('All 139 Smart Order requests retain product identity, quantity, price, lin
       assert.equal(quote.known, 0);
       assert.equal(quote.unknown, true);
       assert.ok(text.includes('Стоимость за штуку: Цену уточним'));
-      assert.ok(text.includes('позиции к уточнению'));
+      assert.ok(text.includes('Предварительно: Цену уточним'));
+      assert.ok(!text.includes('Предварительно: 0 ₽'));
       assert.ok(!text.includes('Розничная цена за штуку: 0 ₽'));
     } else {
       assert.equal(quote.known, product.price * 3);

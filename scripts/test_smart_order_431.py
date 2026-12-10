@@ -558,7 +558,10 @@ class Audit:
             self.open(page, SMART + fragment("documents", document_cfg))
             self.add_file(page, "FM_TEST_NE_PRINT_431.pdf", PDF, "application/pdf")
             self.click(page, "params")
-            expect(page.locator('[data-config="color"]')).to_have_value("Цветная")
+            for key in ("docFormat","color","sides","scale"):
+                value=document_cfg[key]
+                expect(page.locator(f'[data-set="{key}"][data-value="{value}"]')).to_have_attribute("aria-pressed","true")
+                assert self.state(page)["cfg"][key]==value
             expect(page.locator('[data-config="pages"]')).to_have_value("1,3-5")
             self.layout(page, "12-document-parameters", width)
             self.click(page, "saveRow")

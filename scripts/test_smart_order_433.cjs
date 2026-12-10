@@ -28,7 +28,10 @@ const flush = async () => {for(let n=0;n<40;n++)await Promise.resolve()};
 async function fixture({old = false, store = storage(), analyze} = {}) {
   const events = {}, windowEvents = {}, nodes = new Map();
   class Element {
-    constructor(id=''){this.id=id;this.dataset={};this.innerHTML='';this.textContent='';this.hidden=false;this.disabled=false;this.children=[];this.attributes={};}
+    constructor(id=''){this.id=id;this.dataset={};this.innerHTML='';this.textContent='';this.hidden=false;this.disabled=false;this.children=[];this.attributes={};
+      const classes=new Set();
+      this.classList={contains:k=>classes.has(k),toggle:(k,force)=>{const on=force===undefined?!classes.has(k):Boolean(force);if(on)classes.add(k);else classes.delete(k);return on}};
+    }
     setAttribute(k,v){this.attributes[k]=v} before(){} contains(){return false}
     querySelector(){return null} querySelectorAll(){return []}
     insertAdjacentHTML(_where,s){this.innerHTML=s+this.innerHTML}

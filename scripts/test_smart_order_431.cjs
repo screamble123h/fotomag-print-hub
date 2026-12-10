@@ -65,6 +65,9 @@ test('Known cart total is 1800; unknown price is not free', () => {
   assert.equal(M.totals(cart).unknown, true);
   assert.match(M.orderText(cart), /Цену уточним/);
   assert.match(M.orderText(cart), /позиции к уточнению/);
+  const onlyUnknown=M.orderText([row('documents')]);
+  assert.match(onlyUnknown,/Предварительно: Цену уточним/);
+  assert.doesNotMatch(onlyUnknown,/Предварительно: 0 ₽/);
   assert.equal(context.FotoMagSmartBridge.plan(cart).mode, 'human');
 });
 
@@ -125,6 +128,21 @@ test('Unsupported production parameters and wishes use the human route', () => {
   }
 });
 
+test('Constructor: requested sides, sheets and unconfirmed photo formats', () => {
+  const d=row('documents',{pages:'1,3-5,4',sides:'Двусторонняя',copies:3},2);
+  assert.deepEqual(plain(M.documentCounts(d)),{sides:24,sheets:12,verified:false});
+  assert.equal(M.quote(d).unknown,true);
+  const a=row('documents',{pages:'',sides:'Двусторонняя',copies:2},3);
+  assert.equal(M.documentCounts(a),null);
+  a.files=[{ext:'png'},{ext:'jpg'},{ext:'png'}];
+  assert.deepEqual(plain(M.documentCounts(a)),{sides:6,sheets:6,verified:true});
+  for(const format of ['15x21','21x30']){
+    const r=row('photos',{format,method:'Сублимационная'},2);
+    assert.equal(M.quote(r).unknown,true);
+    assert.equal(context.FotoMagSmartBridge.plan([r]).mode,'human');
+    assert.match(M.orderText([r]),/Возможность печати уточним/);
+  }
+});
 test('Exact origin handoff rules and non-secret envelope remain intact', () => {
   const photo = row('photos', {paper: 'Матовая', method: 'Сублимационная', framing: 'По формату с обрезкой', copies: 3}, 4);
   const target = new URL(context.FMTransfer.makeURL([photo]));
