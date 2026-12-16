@@ -72,6 +72,13 @@ VERSION = re.compile(r"v=(?:[0-9a-f]{16}|1128b)\Z")
 SMART_PAGES = (("smart_order", static.SMART_INDEX), ("smart_confirmation", static.SMART_RECEIVE))
 RUN_BUDGET = ContextVar("monitor_request_budget", default=None)
 REQUEST_TIMEOUT = ContextVar("monitor_request_timeout", default=TIMEOUT_SECONDS)
+# At most two bounded rechecks across a run. Only read-only transient HTTP
+# failures qualify; never retry certificate, integrity, authorization or
+# receiver-state errors. The existing 90-second/160-request/8-MiB limits stay.
+RECHECKS_LEFT = ContextVar("monitor_rechecks_left", default=0)
+TRANSIENT_HTTP = frozenset({"request_deadline_exceeded", "network_timeout",
+                            "http_error_502", "http_error_503", "http_error_504",
+                            "http_status_502", "http_status_503", "http_status_504"})
 
 
 class ConfigError(Exception):
@@ -257,20 +264,45 @@ def failure_reason(error):
     return "unexpected_" + type(error).__name__
 
 
+def _eligible_recheck(result, url):
+    if not url or result.get("status") != "unhealthy" or RECHECKS_LEFT.get() <= 0:
+        return False
+    if result.get("reason", "").rsplit(":", 1)[-1] not in TRANSIENT_HTTP:
+        return False
+    budget = RUN_BUDGET.get()
+    if budget is None or budget.requests >= budget.max_requests or budget.used >= budget.max_bytes:
+        return False
+    try:
+        # Keep enough time for a useful second attempt; never extend the budget.
+        return budget.remaining_seconds() >= TIMEOUT_SECONDS + 2
+    except static.StaticError:
+        return False
+
+
 def run_check(name, scope, action, url=None):
     started = time.monotonic()
-    result = {"name": name, "scope": scope}
-    if url:
-        result["url"] = url
-    try:
-        result.update(action())
-        result["status"] = "healthy"
-    except ConfigError as error:
-        result.update(status="error", reason=failure_reason(error))
-    except (CheckFailure, HTTPError, URLError, OSError, UnicodeError, json.JSONDecodeError) as error:
-        result.update(status="unhealthy", reason=failure_reason(error))
-    except Exception as error:
-        result.update(status="error", reason=failure_reason(error))
+    def attempt():
+        result = {"name": name, "scope": scope}
+        if url:
+            result["url"] = url
+        try:
+            result.update(action())
+            result["status"] = "healthy"
+        except ConfigError as error:
+            result.update(status="error", reason=failure_reason(error))
+        except (CheckFailure, HTTPError, URLError, OSError, UnicodeError, json.JSONDecodeError) as error:
+            result.update(status="unhealthy", reason=failure_reason(error))
+        except Exception as error:
+            result.update(status="error", reason=failure_reason(error))
+        return result
+
+    result = attempt()
+    if _eligible_recheck(result, url):
+        first_reason = result["reason"]
+        RECHECKS_LEFT.set(RECHECKS_LEFT.get() - 1)
+        result = attempt()
+        result["attempts"] = 2
+        result["first_reason"] = first_reason
     result["elapsed_ms"] = round((time.monotonic() - started) * 1000)
     return result
 
@@ -554,6 +586,7 @@ def main(argv=None):
                 print(compact_json(result)); return code
             checks = []
             token = RUN_BUDGET.set(static.Budget(max_requests=160, max_bytes=8 * 1024 * 1024, seconds=90))
+            retry_token = RECHECKS_LEFT.set(2)
             try:
                 for name, suffix, ids, script in PAGES:
                     checks.append(run_check(name, "public_site", lambda s=suffix, i=ids, j=script:
@@ -571,6 +604,7 @@ def main(argv=None):
                                                 check_smart_page(p, expectations["lan"], base, commit=expectations["commit"]), base + page))
                     checks.append(run_check("lan_receiver_health", "LAN_from_workstation_not_external_proof", check_lan, LAN_HEALTH))
             finally:
+                RECHECKS_LEFT.reset(retry_token)
                 RUN_BUDGET.reset(token)
             if args.receiver_status:
                 checks.append(run_check("receiver_last_run", "local_status_file", lambda: check_receiver(args.receiver_status, args.receiver_max_age_minutes)))

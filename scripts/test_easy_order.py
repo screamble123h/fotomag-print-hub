@@ -18,6 +18,7 @@ def enter(p,origin):
     p.locator('#quick-online-order').click()
     p.wait_for_function('() => Boolean(window.FMProState)')
     expect(p.locator('#pro-heading')).to_have_text('Быстрый заказ')
+    expect(p.locator('#pro-footer [data-action="send"]')).to_have_text('Выбрать способ отправки')
     assert p.url==origin+'assets/smart-order/index.html#easy'
     assert state(p)['actualFiles']==0 and not state(p)['cart']
     expect(p.locator('[data-service]')).to_have_count(2)
@@ -60,6 +61,11 @@ def main():
                     if width==390:snapshot(p,out,'02_delivery')
                     p.locator('[data-route="bot"]').click()
                     expect(p.locator('.channel-links a')).to_have_count(3)
+                    assert p.locator('#pro-footer').evaluate("(e) => getComputedStyle(e).position") == 'static'
+                    for link in p.locator('.channel-links a').all():
+                        link.scroll_into_view_if_needed()
+                        assert link.evaluate("""e => {const r=e.getBoundingClientRect();const x=r.x+r.width/2,y=r.y+r.height/2;return e.contains(document.elementFromPoint(x,y))}""")
+                    assert p.locator('.panel .fine').evaluate("(e) => getComputedStyle(e).color") != 'rgb(204, 204, 204)'
                     text=p.locator('#pro-order-text').input_value()
                     for value in ('10×15','Матовая','Сублимационная','2 экз.','55 ₽/шт.','Файлы'):
                         assert value in text,value
@@ -127,6 +133,27 @@ def main():
                 snapshot(t,out,'06_files_selected_once')
                 report['checks'].append({'id':'deferred-file-count-preserves-parameters-consent','status':'PASS'})
                 print('PASS direct route settings, file count deferred, consent retained',flush=True)
+            # Deliberate 502 in the isolated store route. The public page
+            # remains usable, with no second order and the same parameters.
+            with a.session(390) as (ctx,p):
+                enter(p,PUBLIC)
+                select(p,'paper','Матовая')
+                p.locator('[data-config="copies"]').fill('3')
+                click(p,'send')
+                before=p.locator('#pro-order-text').input_value()
+                p.locator('[data-route="direct"]').click()
+                ctx.route(LAN+'assets/smart-order/receive.html*',lambda route: route.fulfill(status=502,body='FM_TEST_502'))
+                with p.expect_popup() as opened:
+                    click(p,'transfer')
+                expect(p.locator('#pro-main')).to_contain_text('Не открылась AGFA?')
+                opened.value.close()
+                expect(p.locator('[data-action="transfer"]')).to_be_disabled()
+                p.locator('[data-route="bot"]').click()
+                expect(p.locator('#pro-order-text')).to_have_value(before)
+                assert state(p)['cfg']['copies']==3
+                assert state(p)['actualFiles']==0
+                report['checks'].append({'id':'agfa-502-fallback-no-loss','status':'PASS'})
+                print('PASS AGFA outage fallback preserves order',flush=True)
             # Local entry and existing advanced workflow: switch without losing choices.
             with a.session(390) as (_,p):
                 enter(p,LAN)

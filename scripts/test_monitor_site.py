@@ -300,6 +300,61 @@ class SmartPageMonitorTests(unittest.TestCase):
             self.assertEqual(len(record["checks"]), 10)
 
 
+class TransientRecheckTests(unittest.TestCase):
+    def setUp(self):
+        token = monitor.RUN_BUDGET.set(static.Budget(max_requests=160, max_bytes=8 * 1024 * 1024, seconds=90))
+        retry_token = monitor.RECHECKS_LEFT.set(2)
+        self.addCleanup(monitor.RUN_BUDGET.reset, token)
+        self.addCleanup(monitor.RECHECKS_LEFT.reset, retry_token)
+        self.url = monitor.PUBLIC_BASE
+
+    def test_timeout_recovers_and_preserves_original_failure(self):
+        from unittest.mock import Mock
+        action = Mock(side_effect=[monitor.CheckFailure("assets/mug-catalog.json:request_deadline_exceeded"),
+                                   {"reason": "verified", "http_status": 200}])
+        row = monitor.run_check("page", "public_site", action, self.url)
+        self.assertEqual(row["status"], "healthy")
+        self.assertEqual(row["attempts"], 2)
+        self.assertTrue(row["first_reason"].endswith("request_deadline_exceeded"))
+        self.assertEqual(action.call_count, 2)
+
+    def test_persistent_failure_remains_unhealthy(self):
+        from unittest.mock import Mock
+        action = Mock(side_effect=monitor.CheckFailure("http_error_503"))
+        row = monitor.run_check("page", "public_site", action, self.url)
+        self.assertEqual(row["status"], "unhealthy")
+        self.assertEqual(row["attempts"], 2)
+        self.assertEqual(action.call_count, 2)
+
+    def test_integrity_access_and_tls_failures_never_retried(self):
+        from unittest.mock import Mock
+        for reason in ("asset_byte_hash_mismatch:index.html", "http_error_403", "http_error_404",
+                       "tls_verification_or_handshake_failed", "receiver_status_stale",
+                       "verification_deadline_exceeded", "verification_request_limit"):
+            with self.subTest(reason=reason):
+                action = Mock(side_effect=monitor.CheckFailure(reason))
+                self.assertEqual(monitor.run_check("page", "public_site", action, self.url)["status"], "unhealthy")
+                action.assert_called_once()
+
+    def test_budget_and_global_retry_cap(self):
+        from unittest.mock import Mock
+        for n in range(3):
+            action = Mock(side_effect=monitor.CheckFailure("network_timeout"))
+            monitor.run_check("page", "public_site", action, self.url)
+            self.assertEqual(action.call_count, 2 if n < 2 else 1)
+        monitor.RECHECKS_LEFT.set(2)
+        with patch.object(monitor.RUN_BUDGET.get(), "remaining_seconds", return_value=2):
+            action = Mock(side_effect=monitor.CheckFailure("network_timeout"))
+            monitor.run_check("page", "public_site", action, self.url)
+            action.assert_called_once()
+
+    def test_local_status_never_retried(self):
+        from unittest.mock import Mock
+        action = Mock(side_effect=monitor.CheckFailure("network_timeout"))
+        monitor.run_check("receiver", "local_status_file", action)
+        action.assert_called_once()
+
+
 class MonitorHTTPGuards(unittest.TestCase):
     def response(self, url, *, body=b"ok", length=None, final=None):
         response = MagicMock()

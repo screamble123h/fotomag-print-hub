@@ -291,11 +291,11 @@ function send(){
 const p=delivery(),opened=qp();
 const routes=p.mode===zc?[zc,z19,'bot']:[z19,'bot'];
 if(!routes.includes(channel))channel=routes[0];
-const text='<label>Готовое описание<textarea id="pro-order-text" readonly rows="'+(easy?4:9)+'">'+esc(easy?easyText():M.orderText(cart))+z9+b('copy','1. Скопировать задание',z1);
+const text='<label>Готовое описание<textarea id="pro-order-text" readonly rows="'+(easy?2:9)+'">'+esc(easy?easyText():M.orderText(cart))+z9+b('copy','1. Скопировать задание',z1);
 return heading('Выберите способ','Выберите канал. Оплата после согласования.')+(easy?'<p>'+esc(q6(service,cfg))+(service===z4&&cfg.lam?z17+cfg.lam:'')+zl:'')+
 (p.mode===zc?'':zt+esc(p.reason)+' Ничего ещё не отправлено.</p>')+
 '<div class="routegrid">'+routes.map(k=>zq+(channel===k?ze:'')+'" data-route="'+k+z5+(channel===k)+'">'+({direct:easy?'В магазине':'Файлы в AGFA',human:'Сотрудник',bot:'Бот'}[k])+zk).join('')+z3+
-(channel===zc?'<div class="panel"><h2>Через форму FotoMag</h2><p>'+(easy?'Wi-Fi AGFA. Подтвердите и выберите файлы.':'AGFA переносит параметры. Вложения выберите заново и проверьте количество.')+zl+b('transfer',easy?'Выбрать файлы в AGFA':'Открыть форму в AGFA',zb,!opened?'':zd)+(opened?'<p class="notice">Форма уже открывалась. Проверьте предыдущую вкладку и квитанцию.</p>'+b('reopen','Предыдущая заявка проверена — разрешить переход',z1):'')+z3+(easy?'':text):'<div class="panel"><h2>'+ (channel===z19?'Передать сотруднику':'Бот FotoMag')+'</h2><p>Скопируйте задание и прикрепите файлы в чате.</p>'+text+'<h3>2. Откройте канал и отправьте задание</h3>'+channelLinks(channel)+'<p class="fine">Заявка не принята до ответа сотрудника или бота.</p></div>');
+(channel===zc?'<div class="panel"><h2>Через форму FotoMag</h2><p>'+(easy?'Wi-Fi AGFA. Если форма недоступна, выберите чат.':'AGFA переносит параметры. Вложения выберите заново и проверьте количество.')+zl+b('transfer',easy?'Выбрать файлы в AGFA':'Открыть форму в AGFA',zb,!opened?'':zd)+(opened?'<p class="notice">Форма уже открывалась. Проверьте предыдущую вкладку и квитанцию.</p>'+b('reopen','Предыдущая заявка проверена — разрешить переход',z1):'')+z3+(easy?'':text):'<div class="panel"><h2>'+ (channel===z19?'Передать сотруднику':'Бот FotoMag')+'</h2><p>Скопируйте задание и прикрепите файлы в чате.</p>'+text+'<h3>2. Отправьте задание и файлы</h3>'+channelLinks(channel)+'<p class="fine">Заявка не принята до ответа сотрудника или бота.</p></div>');
 }
 function drawPreview(){
 const c=$('#crop-preview'),f=files[q1];
@@ -306,13 +306,13 @@ const im=new Image();im.onload=()=>{if(!c.isConnected)return;const ratio=(q.fit?
 }
 function render(options={}){
 const saved=options.focus||qh();
-main.classList.toggle('fm-pp',step===2&&[z2,z4].includes(service));main.classList.toggle('fm-easy',easy);
+main.classList.toggle('fm-pp',step===2&&[z2,z4].includes(service));main.classList.toggle('fm-easy',easy);main.classList.toggle('fm-send',step===5);
 main.innerHTML=[chooseScreen,fileScreen,params,cartScreen,review,send][step]();
 if(message)main.insertAdjacentHTML(z11,zt+esc(message)+zl);
 if(pendingEntry)main.insertAdjacentHTML(z11,entryPanel());
 if(draftBroken)main.insertAdjacentHTML(z11,'<div class="notice">Сохранённый черновик не удалось проверить. Он не перезаписан. '+b('clearBroken','Начать новый черновик',z1)+z3);
 const needsMug=service===za&&!M.item(cfg.sku);
-foot.hidden=false;foot.innerHTML=step===0?b('cart','Корзина · '+cart.length,zb):step===1?b('params',service===za?z14:'Далее · параметры',zb,busy?zd:''):step===2?b(easy?'send':'saveRow',easy?'Далее — отправить файлы':edit!==null?'Сохранить изменения':'Добавить в корзину',zb,(busy||needsMug?zd:'')+(needsMug?' aria-describedby="pro-selection-help"':'')):step===3?b('review','Проверить заказ',zb,cart.length?'':zd):step===4?b('send','Выбрать способ передачи',zb,cart.length?'':zd):'<p>FotoMag · Ваш лучший кадр</p>';
+foot.hidden=false;foot.innerHTML=step===0?b('cart','Корзина · '+cart.length,zb):step===1?b('params',service===za?z14:'Далее · параметры',zb,busy?zd:''):step===2?b(easy?'send':'saveRow',easy?'Выбрать способ отправки':edit!==null?'Сохранить изменения':'Добавить в корзину',zb,(busy||needsMug?zd:'')+(needsMug?' aria-describedby="pro-selection-help"':'')):step===3?b('review','Проверить заказ',zb,cart.length?'':zd):step===4?b('send','Выбрать способ передачи',zb,cart.length?'':zd):'<p>FotoMag · Ваш лучший кадр</p>';
 if(step===2)drawPreview();
 if(!busy){remember();saveContext();qf()}
 main.setAttribute('aria-busy',String(busy));
@@ -430,7 +430,7 @@ case 'easyAll':if(q4()){easy=false;go(0)}break;
 case 'send':if(easy&&!q4())break;channel=easy&&location.href.startsWith(FMTransfer.publicPage)?'bot':delivery().mode===zc?zc:z19;go(5);break;
 case 'copy':{const ta=$(z12);ta.focus();ta.select();try{await navigator.clipboard.writeText(ta.value);message='Задание скопировано. Оно не отправлено.'}catch(_){message='Текст выделен; скопируйте его вручную.'}render();const area=$(z12);area?.focus();area?.select();break}
 case 'reopen':{try{sessionStorage.removeItem(z8);render()}catch(_){warn('Браузер ограничивает доступ к черновику.')}break}
-case 'transfer':{try{const p=delivery();if(p.mode!==zc)throw Error(p.reason);if(qp())throw Error('Сначала проверьте ранее открытую форму.');const url=FMTransfer.makeURL(easy?[row()]:cart,easy);sessionStorage.setItem(z8,'1');if(location.origin==='https://fotomag-izhevsk.dynv6.net:8443'){location.assign(url)}else{window.open(url,'_blank','noopener,noreferrer');message='Не открылась AGFA? Выберите чат.';render()}}catch(e){warn(e.message)}break}
+case 'transfer':{try{const p=delivery();if(p.mode!==zc)throw Error(p.reason);if(qp())throw Error('Сначала проверьте ранее открытую форму.');const url=FMTransfer.makeURL(easy?[row()]:cart,easy);sessionStorage.setItem(z8,'1');if(location.origin==='https://fotomag-izhevsk.dynv6.net:8443'){location.assign(url)}else{window.open(url,'_blank','noopener,noreferrer');message='Не открылась AGFA? Вернитесь сюда и выберите чат.';render()}}catch(e){warn(e.message)}break}
 case 'clearBroken':{if(!window.confirm('Удалить непроверенный черновик и начать новый? Это действие не отменяет отправленные заявки.'))break;try{sessionStorage.removeItem(M.key);draftBroken=false;remember();render()}catch(_){warn('Хранилище недоступно')}break}
 }
 });
