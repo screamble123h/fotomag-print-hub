@@ -12,6 +12,9 @@ assets/home-v5.css
 assets/manrope-cyrillic-ext.woff2
 assets/manrope-cyrillic.woff2
 assets/manrope-latin.woff2
+assets/map-contact.css
+assets/map-contact.html
+assets/map-contact.js
 assets/mug-catalog.json
 assets/mug-product.js
 assets/mugs.css

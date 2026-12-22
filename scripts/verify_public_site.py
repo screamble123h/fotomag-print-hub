@@ -3,7 +3,7 @@
 from pathlib import Path
 from html.parser import HTMLParser
 from urllib.parse import urlsplit,quote
-import json,re,sys
+import json,re,sys,subprocess
 from consent_revision import check_consent
 from release_assets import asset_url, update
 ROOT=Path(__file__).resolve().parents[1]
@@ -234,3 +234,5 @@ if errors:
     print('BLOCKED FotoMag Smartphone release:\n'+'\n'.join(' - '+e for e in errors))
     sys.exit(1)
 print('PASS FotoMag Smartphone: service tiles, routes, safe upload feature flag, approved bots, CSP and assets.')
+
+subprocess.run(['node', str(ROOT/'scripts/test_map_contacts.cjs')], check=True)
