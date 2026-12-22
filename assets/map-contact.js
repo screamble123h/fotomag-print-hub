@@ -10,7 +10,6 @@
   const enc = encodeURIComponent;
   const byId = id => document.getElementById(id);
   byId('service').textContent = title;
-  byId('wa').href = 'https://wa.me/79124665090?text=' + enc(draft);
   byId('tg').href = 'https://t.me/Gug18aa?text=' + enc(draft);
   byId('mail').href = 'mailto:kodakprint@yandex.ru?subject=' + enc('FotoMag — ' + title) + '&body=' + enc(draft);
   byId('draft').value = draft;
