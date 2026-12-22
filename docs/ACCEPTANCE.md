@@ -449,3 +449,6 @@ PR №35 объединён в `13b73ccf2c309c1581280654359353031ecc2dd6`; об�
 ## FM-SITE-MAPS-PERSONAL-20261222 — отдельная страница личной связи из карт
 - Base cf198ec215fe53b9c184cf60916fda03edc75cf5, isolated worktree D:/FotoMag_Site_Orders_Maps_20261222. New fixed WhatsApp, Telegram, VK and email destinations; source and service from query, no automated send. Existing main/ MAX / ordering unchanged. Details: [MAP_CONTACTS.md](MAP_CONTACTS.md).
 - Acceptance: dedicated offline logic test added to release gate; full CI, publication, cabinet changes and real device verification are not yet confirmed.
+
+## FM-SITE-MAPS-MAX-20261222 — уточнение владельца
+- В отдельной странице перехода из карт MAX вместо WhatsApp, полный утверждённый личный URL, порядок MAX / Telegram / VK / email. Остальные сценарии без изменений. Требуется обязательный CI, проверка публикации и настройка обеих карточек.
