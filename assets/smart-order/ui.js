@@ -207,6 +207,7 @@ return '<div class="filecard"><div class="thumb">'+(f.url?'<img src="'+esc(f.url
 }
 function fileScreen(){
 return heading(service===za?'Выберите кружку и фото':'Добавьте файлы',service===za?'Фото можно добавить позже. Сначала можно выбрать модель.':M.labels[service])+
+(service==='id'?'<details class="notice"><summary>Фото дома · до и после</summary><img width="100%" src="../id-pair.webp" alt="Дома и после обработки"><br>Пример создан нейросетью. Смотрите прямо, снимайте у окна без фильтров. Фон заменим.</details>':'')+
 '<div class="selection-summary"><b>'+esc(q6(service,cfg))+'</b>'+b('editParams',service===za?z14:'Изменить параметры',z7)+'</div><p class="notice" id="pro-file-handoff">В AGFA выберите файлы заново, в чате прикрепите их к заданию.</p>'+
 (expected&&files.length!==expected?'<p class="notice">Было '+expected+' файл(ов). Файлы не сохранены. Выберите заново.</p>'+b('acceptCount','Подтвердить число файлов',z1):'')+
 (hadNotes&&!cfg.notes?'<p class="notice">Пожелания не сохранены. Введите заново.</p>':'')+
