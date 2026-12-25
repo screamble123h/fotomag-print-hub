@@ -263,6 +263,9 @@ class Audit:
                 expect(demo).to_be_visible()
                 assert demo.evaluate("async img => {await img.decode(); return img.naturalWidth === 1024}")
                 expect(page.locator("#sheet-body .id-guide p")).to_have_count(3)
+                payment = page.locator("#sheet-body .format-steps")
+                expect(payment).to_contain_text("обязательно пришлите чек в тот же чат")
+                expect(payment).to_contain_text("помощник проверит оплату")
                 page.locator('[data-format="' + format_value + '"]').click()
                 page.locator('#sheet-body a[href*="assets/smart-order/index.html"]').click()
                 page.wait_for_function("() => Boolean(window.FMProState)")
@@ -282,6 +285,15 @@ class Audit:
                 assert cart[0]["cfg"]["idFormat"] == format_value
                 assert self.state(page)["total"]["known"] == 450
                 assert str(kit) + " шт." in page.locator(".cartline").inner_text()
+                self.click(page, "review")
+                self.click(page, "send")
+                lead = page.locator("#pro-main .lead")
+                expect(lead).to_contain_text("обязательно пришлите туда чек")
+                expect(lead).to_contain_text("Помощник проверит оплату")
+                page.locator('[data-route="human"]').click()
+                expect(lead).to_contain_text("пришлёт готовое фото")
+                page.locator('[data-route="bot"]').click()
+                expect(lead).to_contain_text("Переведите согласованную сумму")
         for button, service in (("#quick-print-photo", "photos"), ("#quick-documents", "documents")):
             with self.session() as (_, page):
                 page.goto(PUBLIC, wait_until="domcontentloaded")

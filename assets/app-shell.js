@@ -61,7 +61,7 @@ function updatePersonalContext(option){
 const note=sheetBody.querySelector('#personal-service-context');const email=sheetBody.querySelector('#direct-email');const text=sheetBody.querySelector('#personal-order-text');const copy=sheetBody.querySelector('#copy-personal-order');if(text){text.hidden=!option;text.value=option?makeOrderText(option):'';}
 if(copy){copy.hidden=!option;copy.dataset.copy=option?makeOrderText(option):'';}
 if(option){
-if(note) note.textContent=`Фото на документы за 450 ₽. ${option.label} — ${option.count} шт. на 10×15. Прикрепите снимок с любого фона в чате и дождитесь подтверждения.`;if(email) email.href='mailto:kodakprint@yandex.ru?subject='+encodeURIComponent('FotoMag — фото на документы 450 ₽')+'&body='+encodeURIComponent(makeOrderText(option));} else {
+if(note) note.textContent=`Фото на документы за 450 ₽. ${option.label} — ${option.count} шт. на 10×15. Прикрепите фото. Дождитесь реквизитов. После перевода обязательно пришлите чек в чат. Помощник проверит оплату и пришлёт фото.`;if(email) email.href='mailto:kodakprint@yandex.ru?subject='+encodeURIComponent('FotoMag — фото на документы 450 ₽')+'&body='+encodeURIComponent(makeOrderText(option));} else {
 if(note) note.textContent='Выберите канал, чтобы написать лично Александру.';}
 }
 function announce(message){
