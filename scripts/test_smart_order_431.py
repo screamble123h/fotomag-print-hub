@@ -259,12 +259,20 @@ class Audit:
             with self.session() as (_, page):
                 page.goto(PUBLIC, wait_until="domcontentloaded")
                 page.locator("#quick-id-photo").click()
+                demo = page.locator("#sheet-body .portrait-demo img")
+                expect(demo).to_be_visible()
+                assert demo.evaluate("async img => {await img.decode(); return img.naturalWidth === 1024}")
+                expect(page.locator("#sheet-body .id-guide p")).to_have_count(3)
                 page.locator('[data-format="' + format_value + '"]').click()
                 page.locator('#sheet-body a[href*="assets/smart-order/index.html"]').click()
                 page.wait_for_function("() => Boolean(window.FMProState)")
                 state = self.state(page)
                 assert state["service"] == "id" and state["cfg"]["idFormat"] == format_value
                 assert state["step"] == 1, "Service must not be reselected"
+                guide = page.locator("details:has(img[src='../id-pair.webp'])")
+                guide.locator("summary").press("Enter")
+                expect(guide.locator("img")).to_be_visible()
+                guide.locator("summary").press("Enter")
                 assert urlsplit(page.url).fragment == "" and urlsplit(page.url).query == ""
                 self.add_file(page)
                 self.click(page, "params")
