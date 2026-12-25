@@ -30,6 +30,20 @@ function row(service, cfg = {}, count = 1, id = 1) {
 const passed = [];
 function test(name, fn) { fn(); passed.push(name); }
 
+test('Low resolution ID photos need a new source, not a smaller document', () => {
+  const small = {w: 90, h: 115};
+  for (const idFormat of Object.keys(M.idFormats)) {
+    const cfg = {...M.def(), idFormat};
+    const warning = M.quality(small, 'id', cfg);
+    assert.equal(warning.severity, 'warn');
+    assert.match(warning.text, /Переснимите фото/);
+    assert.doesNotMatch(warning.text, /меньший формат/);
+    assert.doesNotMatch(M.quality({w: 900, h: 1200}, 'id', cfg).text, /Переснимите/);
+    assert.equal(cfg.idFormat, idFormat);
+  }
+  assert.match(M.quality(small, 'photos', M.def()).text, /меньший формат/);
+});
+
 test('New mug is unselected; no implicit expensive/default SKU', () => {
   assert.equal(M.def().sku, '');
   assert.equal(M.item(''), undefined);

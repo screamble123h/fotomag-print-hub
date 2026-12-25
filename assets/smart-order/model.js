@@ -129,7 +129,7 @@ if(service===z1&&f.w>f.h)mm.reverse();
 const fit=service===z1&&c.framing===z2;
 const ratios=[f.w/(mm[0]/25.4),f.h/(mm[1]/25.4)],ppi=Math.round((fit?Math.max:Math.min)(...ratios));
 const ar=f.w/f.h,target=mm[0]/mm[1],loss=fit?0:Math.round((1-Math.min(ar/target,target/ar))*100);
-let text=ppi>=250?'Хорошее разрешение для выбранного размера':ppi>=150?'Возможно снижение качества':'Лучше выбрать меньший формат';
+let text=ppi>=250?'Хорошее разрешение для выбранного размера':ppi>=150?'Возможно снижение качества':service==='id'?'Низкое разрешение. Переснимите фото при хорошем свете или пришлите оригинал без сжатия':'Лучше выбрать меньший формат';
 if(loss>=3)text+=' · часть изображения будет обрезана (~'+loss+'% площади)';
 if(ppi<150&&service===z1&&c.format!==zd){
 const smaller=Object.entries(dims).find(([key,d])=>key!==c.format&&d[0]*d[1]<mm[0]*mm[1]&&Math.min(Math.min(f.w,f.h)/(d[0]/25.4),Math.max(f.w,f.h)/(d[1]/25.4))>=150);

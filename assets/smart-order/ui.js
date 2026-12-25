@@ -1,6 +1,6 @@
 (() => {
 'use strict';
-const zn="<div class=\"quote\">Предварительная стоимость<strong>",zq="<button type=\"button\" class=\"chip ",zr="<div class=\"filelist\">",zs="</h1><p class=\"lead\">",zt="<p class=\"notice\">",zv="</b><small>",zw="</strong><small>",zx="Целиком с полями",zy="removeFile",zz="entryDiscardAdd",z10="clearMugFilters",z11="afterbegin",z12="#pro-order-text",z13="</span>",z14="Выбрать кружку",z16="Экземпляров: ",z17=" · Ламинация ",z19="human",z1i="Количество",z1p="Глянцевая",z1r="ВКонтакте",z1x="Арт. ",z1z="‹ Назад",z24="Матовая";
+const fine='<p class="fine">',panel='<div class="panel">',zn="<div class=\"quote\">Предварительная стоимость<strong>",zq="<button type=\"button\" class=\"chip ",zr="<div class=\"filelist\">",zs="</h1><p class=\"lead\">",zt="<p class=\"notice\">",zv="</b><small>",zw="</strong><small>",zx="Целиком с полями",zy="removeFile",zz="entryDiscardAdd",z10="clearMugFilters",z11="afterbegin",z12="#pro-order-text",z13="</span>",z14="Выбрать кружку",z16="Экземпляров: ",z17=" · Ламинация ",z19="human",z1i="Количество",z1p="Глянцевая",z1r="ВКонтакте",z1x="Арт. ",z1z="‹ Назад",z24="Матовая";
 const z0="input[type=\"number\"][data-config],input[data-file-copies],input[data-config=\"pages\"]",z1="secondary",z2="photos",z3="</div>",z4="documents",z5="\" aria-pressed=\"",z6="Цену уточним",z7="textbutton",z8="fotomag.smart.opened.43",z9="</textarea></label>",za="mugs",zb="primary",zc="direct",zd="disabled",ze="selected",zf="</small><strong>",zg="По согласованию",zh="copies",zi="Сублимационная",zj="#pro-mug-zoom",zk="</button>",zl="</p>",zm="Без артикула",zo="pages",zp="file-",zu="Струйная";
 const $=s=>document.querySelector(s);
 const M=window.FMPro,main=$('#pro-main'),foot=$('#pro-footer');
@@ -8,7 +8,7 @@ if(!FMTransfer.sourceAllowed()){main.textContent='Откройте Smart Order �
 const esc=x=>String(x??'').replace(/[&<>"']/g,v=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[v]));
 const money=n=>n.toLocaleString('ru-RU')+' ₽';
 const price=q=>q.unknown?(q.known?money(q.known)+' + уточнение':z6):money(q.known);
-const services={photos:['Фотографии','На фотобумаге · 10×15 от 35 ₽','photo'],documents:['Обычная бумага','А4 / А3 · цветная и чёрно-белая','doc'],id:['Фото на документы','450 ₽ за комплект','id'],mugs:['Кружки с фото','139 моделей','gift'],gifts:['Фотосувениры','28 направлений','gift'],restore:['Реставрация',zg,'restore'],scan:['Оцифровка',zg,'scan'],other:['Индивидуальный заказ',zg,'other']};
+const services={photos:['Фотографии','На фотобумаге · 10×15 от 35 ₽','photo'],documents:['Обычная бумага','А4 / А3 · цветная и чёрно-белая','doc'],id:[M.labels.id,'450 ₽ за комплект','id'],mugs:['Кружки с фото','139 моделей','gift'],gifts:[M.labels.gifts,'28 направлений','gift'],restore:[M.labels.restore,zg,'restore'],scan:[M.labels.scan,zg,'scan'],other:[M.labels.other,zg,'other']};
 let cart=[],service=z2,cfg=M.def(),files=[],copies=[],edit=null,expected=0,hadNotes=false,step=0,seq=0,busy=false,message='',draftBroken=false,channel=zc,query='',series='',active=false,q3=[],q2=false;
 let q0=12,pendingEntry=null,qt=null,easy=false,extra=false;
 let q1=0,qc={},q5={},contextId=null,qx=0;
@@ -19,7 +19,7 @@ let qa=false,q8=0,viewSeq=0,qu=false;
 const qe=new Map(),live=document.createElement('p');
 live.className='sr-only';live.setAttribute('role','status');live.setAttribute('aria-live','polite');main.before(live);
 const b=(action,text,classes='',attrs='')=>'<button type="button" class="'+classes+'" data-action="'+action+'" '+attrs+'>'+text+zk;
-const heading=(title,desc='')=>easy?b('back',z1z,'back')+'<h1 id="pro-heading" tabindex="-1">'+esc(title)+zs+esc(desc)+zl:'<div class="topline">'+b('back',z1z,'back',step===0?zd:'')+'<span>Шаг '+Math.min(step+1,6)+' из 6</span></div><div class="progressbar" aria-hidden="true">'+Array.from({length:6},(_,i)=>'<i class="'+(i<=step?'on':'')+'"></i>').join('')+'</div><h1 id="pro-heading" tabindex="-1">'+esc(title)+zs+esc(desc)+zl;
+const heading=(title,desc='')=>(easy?b('back',z1z,'back'):'<div class="topline">'+b('back',z1z,'back',step===0?zd:'')+'<span>Шаг '+Math.min(step+1,6)+' из 6</span></div><div class="progressbar" aria-hidden="true">'+Array.from({length:6},(_,i)=>'<i class="'+(i<=step?'on':'')+'"></i>').join('')+z3)+'<h1 id="pro-heading" tabindex="-1">'+esc(title)+zs+esc(desc)+zl;
 const opt=(v,l,current)=>'<option value="'+esc(v)+'" '+(current===v?ze:'')+'>'+esc(l)+'</option>';
 const select=(key,label,options)=>'<label>'+esc(label)+'<select data-config="'+key+'">'+options.map(v=>Array.isArray(v)?opt(v[0],v[1],cfg[key]):opt(v,v,cfg[key])).join('')+'</select></label>';
 const qy=(key,value)=>Object.hasOwn(qc,key)?qc[key]:value;
@@ -145,7 +145,7 @@ if(!target&&(toHeading||saved))target=main.querySelector('#pro-heading');
 if(target){target.focus({preventScroll:true});if(saved?.range&&!toHeading&&target.matches(saved.selector)){try{target.setSelectionRange(...saved.range)}catch(_){}}}
 }
 function q6(kind,c){
-if(kind==='id'){const f=M.idFormats[c.idFormat];return f[0]+' · '+f[1]+' шт. в комплекте · '+c.copies+' компл. · '+money(M.prices.id450)+' за комплект'}
+if(kind==='id'){const f=M.idFormats[c.idFormat];return f[0]+' · '+f[1]+' шт. в комплекте · '+c.copies+' компл. · '+services.id[1]}
 if(kind===z2)return [c.format.replace('x','×')+' см',c.paper,c.method,c.framing,c.individual?'Количество для каждого фото':c.copies+' экз. каждого фото'].join(' · ');
 if(kind===z4)return [c.docFormat,c.color,c.sides,c.scale,c.copies+' экз.',c.pages?'Страницы '+c.pages:'Все страницы'].join(' · ');
 if(kind===za){const m=M.item(c.sku);return m?m.name+' · '+(m.price===null?z6:money(m.price)):'Модель выберете на следующем шаге'}
@@ -154,7 +154,7 @@ return M.labels[kind];
 function entryPanel(){
 if(!pendingEntry)return '';
 const c={...M.def(),...pendingEntry.cfg};
-return '<section class="panel entry-conflict" id="pro-entry-conflict" aria-labelledby="entry-title"><h2 id="entry-title">Сохранить текущий заказ?</h2><p>Вы открыли: <b>'+esc(M.labels[pendingEntry.service])+'</b>. '+esc(q6(pendingEntry.service,c))+'.</p><p>Текущая корзина и настройки сохранены.</p>'+b('entryContinue','Продолжить текущий заказ',zb)+(draftBroken?'<p class="fine">Сначала решите, сохранить ли прежний черновик.</p>':active?b('entrySaveAdd','Сохранить текущую позицию и добавить услугу',z1)+b(zz,'Отказаться от несохранённых изменений и добавить',z7):b('entryAdd','Добавить выбранную услугу',z1))+'</section>';
+return '<section class="panel entry-conflict" id="pro-entry-conflict" aria-labelledby="entry-title"><h2 id="entry-title">Сохранить текущий заказ?</h2><p>Вы открыли: <b>'+esc(M.labels[pendingEntry.service])+'</b>. '+esc(q6(pendingEntry.service,c))+'.</p><p>Текущая корзина и настройки сохранены.</p>'+b('entryContinue','Продолжить текущий заказ',zb)+(draftBroken?fine+'Сначала решите, сохранить ли прежний черновик.</p>':active?b('entrySaveAdd','Сохранить текущую позицию и добавить услугу',z1)+b(zz,'Отказаться от несохранённых изменений и добавить',z7):b('entryAdd','Добавить выбранную услугу',z1))+'</section>';
 }
 function ql(entry){
 let next;try{next=M.config({...M.def(),...entry.cfg})}catch(e){warn(e.message);return false}
@@ -196,7 +196,7 @@ return '<div class="hero"><div><small>'+esc(title)+zf+esc(amount)+'</strong><spa
 function chooseScreen(){
 return heading('Что будем печатать?','Выберите бумагу или другую услугу.')+
 '<div class="servicegrid">'+Object.entries(services).map(([k,a])=>'<button class="servicecard" type="button" data-service="'+k+'"><img class="serviceillustration" src="service-'+k+'.webp" width="480" height="320" loading="lazy" decoding="async" alt="" aria-hidden="true"><b>'+esc(a[0])+zv+esc(a[1])+'</small></button>').join('')+'</div><p class="fine">Модель изделия — в каталоге.</p>'+
-'<div class="panel"><b>Ваш заказ</b><p>Позиций в корзине: '+cart.length+zl+b('cart','Открыть корзину',zb)+z3;
+panel+'<b>Ваш заказ</b><p>Позиций в корзине: '+cart.length+zl+b('cart','Открыть корзину',zb)+z3;
 }
 function duplicate(f){return !!f.hash&&files.filter(x=>x.hash===f.hash).length>1}
 function fileList(){
@@ -207,22 +207,22 @@ return '<div class="filecard"><div class="thumb">'+(f.url?'<img src="'+esc(f.url
 }
 function fileScreen(){
 return heading(service===za?'Выберите кружку и фото':'Добавьте файлы',service===za?'Фото можно добавить позже. Сначала можно выбрать модель.':M.labels[service])+
-(service==='id'?'<details class="notice"><summary>Фото дома · до и после</summary><img width="100%" src="../id-pair.webp" alt="Дома и после обработки"><br>Пример создан нейросетью. Смотрите прямо, снимайте у окна без фильтров. Фон заменим.</details>':'')+
+(service==='id'?'<details class="notice"><summary>Фото дома · до и после</summary><img width="100%" src="../id-pair.webp" alt="Дома и после обработки"><br>Пример создан нейросетью. Снимайте у окна без фильтров.</details>':'')+
 '<div class="selection-summary"><b>'+esc(q6(service,cfg))+'</b>'+b('editParams',service===za?z14:'Изменить параметры',z7)+'</div><p class="notice" id="pro-file-handoff">В AGFA выберите файлы заново, в чате прикрепите их к заданию.</p>'+
-(expected&&files.length!==expected?'<p class="notice">Было '+expected+' файл(ов). Файлы не сохранены. Выберите заново.</p>'+b('acceptCount','Подтвердить число файлов',z1):'')+
-(hadNotes&&!cfg.notes?'<p class="notice">Пожелания не сохранены. Введите заново.</p>':'')+
+(expected&&files.length!==expected?zt+'Было '+expected+' файл(ов). Файлы не сохранены. Выберите заново.</p>'+b('acceptCount','Подтвердить число файлов',z1):'')+
+(hadNotes&&!cfg.notes?zt+'Пожелания не сохранены. Введите заново.</p>':'')+
 '<label class="picker">↑<b>'+(files.length?'Добавить ещё файлы':'Выбрать файлы')+'</b><small id="pro-file-limits">До 10 · 25 МиБ каждый · 100 МиБ всего. JPG, PNG, WebP, HEIC/HEIF, PDF, DOCX, XLSX.</small><input type="file" id="pro-files" multiple aria-describedby="pro-file-limits pro-file-handoff pro-file-state" accept=".jpg,.jpeg,.png,.webp,.heic,.heif,.pdf,.docx,.xlsx"></label><p class="file-state" id="pro-file-state">Сейчас в позиции: '+files.length+' файл(ов). '+(files.length?'Они показаны ниже. Выбор выше добавляет новые файлы.':'')+zl+
 zr+fileList()+'</div><p class="fine">Проверка на вашем устройстве. Дубликаты сохраняются.</p>';
 }
 function q14(){
 const rows=M.catalog().filter(x=>(!series||x.series===series)&&M.matchesProduct(x,query));
 const qi=M.item(cfg.sku),img=x=>x.image?'<img loading="lazy" decoding="async" src="../../'+esc(x.image)+'" alt="'+esc(x.name)+'">':'<span class="noimage">Фотография модели пока недоступна</span>';
-return (qi?'<section class="panel mugchosen selected" aria-label="Выбранная кружка">'+(qi.image?b('zoomMug',img(qi),'mug-photo','aria-label="Увеличить фотографию выбранной кружки"'):img(qi))+'<div><small>Ваш выбор</small><h2>'+esc(qi.name)+'</h2><p>Серия: '+esc(qi.series)+'<br>'+esc(M.productColor(qi))+' · '+esc(qi.sku?z1x+qi.sku:zm)+'</p><strong>'+esc(qi.price===null?z6:money(qi.price))+'</strong><a class="textbutton" href="'+esc(M.productURL(qi))+'" target="_blank" rel="noopener noreferrer">Страница модели</a></div></section>':'<div class="panel"><h2>Выберите свою кружку</h2><p>Модель и цена появятся после вашего выбора.</p></div>')+
+return (qi?'<section class="panel mugchosen selected" aria-label="Выбранная кружка">'+(qi.image?b('zoomMug',img(qi),'mug-photo','aria-label="Увеличить фотографию выбранной кружки"'):img(qi))+'<div><small>Ваш выбор</small><h2>'+esc(qi.name)+'</h2><p>Серия: '+esc(qi.series)+'<br>'+esc(M.productColor(qi))+' · '+esc(qi.sku?z1x+qi.sku:zm)+'</p><strong>'+esc(qi.price===null?z6:money(qi.price))+'</strong><a class="textbutton" href="'+esc(M.productURL(qi))+'" target="_blank" rel="noopener noreferrer">Страница модели</a></div></section>':panel+'<h2>Выберите свою кружку</h2><p>Модель и цена появятся после вашего выбора.</p></div>')+
 '<label>Поиск модели<input id="mug-search" type="search" value="'+esc(query)+'" maxlength="80" placeholder="Название, цвет, артикул"></label>'+
 '<label>Серия<select id="mug-series">'+opt('','Все серии (31)',series)+[...new Set(M.catalog().map(x=>x.series))].map(x=>opt(x,x,series)).join('')+'</select></label><p class="catalog-count" id="mug-count" role="status">Показано '+Math.min(q0,rows.length)+' из '+rows.length+' моделей</p>'+
 (query||series?b(z10,'Сбросить поиск и серию',z7):'')+
 '<div class="servicegrid" id="mug-products">'+rows.slice(0,q0).map(x=>'<button type="button" class="servicecard product '+(cfg.sku===M.skuKey(x)?ze:'')+'" data-set="sku" data-value="'+esc(M.skuKey(x))+z5+(cfg.sku===M.skuKey(x))+'">'+img(x)+'<b>'+esc(x.name)+zv+esc(M.productColor(x))+' · '+esc(x.sku?z1x+x.sku:zm)+zf+esc(x.price===null?z6:money(x.price))+'</strong></button>').join('')+z3+
-(rows.length>q0?b('showMoreMugs','Показать ещё '+Math.min(12,rows.length-q0),z1):rows.length?'':'<p class="notice">Таких моделей не найдено. Попробуйте другое название, цвет или артикул.</p>');
+(rows.length>q0?b('showMoreMugs','Показать ещё '+Math.min(12,rows.length-q0),z1):rows.length?'':zt+'Таких моделей не найдено. Попробуйте другое название, цвет или артикул.</p>');
 }
 function zoomMug(fromHistory=false){
 const m=M.item(cfg.sku);if(!m?.image)return;
@@ -238,7 +238,7 @@ function easyPrice(){return service===z2&&cfg.format==='10x15'?money(cfg.method=
 function easyText(){return 'FotoMag · '+M.labels[service]+'\n'+q6(service,cfg)+(service===z4&&cfg.lam?z17+cfg.lam:'')+'\n'+easyPrice()+'\nФайлы приложу. Итог подтвердит сотрудник.'}
 function delivery(){return easy?FMTransfer.planOptions(row()):M.transferable(cart)}
 function qo(){
-if(qm())return '<p class="notice">Исправьте отмеченные поля, чтобы рассчитать стоимость и сохранить позицию.</p>';
+if(qm())return zt+'Исправьте отмеченные поля, чтобы рассчитать стоимость и сохранить позицию.</p>';
 if(easy)return '<div class="quote"><strong>'+easyPrice()+'</strong>Итог подтвердит сотрудник</div>';
 try{const q=M.quote(row());return zn+esc(price(q))+zw+esc(q.detail)+'</small></div>'}
 catch(_){return '<p class="notice" id="pro-selection-help">'+(service===za&&!cfg.sku?'Выберите модель кружки, чтобы добавить её в корзину.':'Проверьте параметры заказа.')+zl}
@@ -253,18 +253,18 @@ const extras=easy?b('extra',extra?'Скрыть настройки':'Допол�
 if(service===z2){
 h+=(easy?'':hero('photo','Выбранный формат',cfg.format.replace('x','×')+' см',cfg.paper+' · '+cfg.method))+'<h2>Размер фото</h2>'+choice('format',[['10x15','10×15','см'],['15x21','15×21','см'],['21x30','21×30','см']])+'<h2>Фотобумага</h2>'+choice('paper',[[z1p,z1p,'Блеск, яркие цвета'],[z24,z24,'Меньше бликов']])+'<h2>Способ печати</h2>'+choice('method',[[zu,zu,'10×15 — 35 ₽/шт.'],[zi,zi,'10×15 — 55 ₽/шт.']])+'<details class="fm-ph"><summary>ⓘ Чем отличаются технологии?</summary><p>Струйная: капли чернил, детализация, выбор фотобумаги.</p><p>Сублимация: термоперенос, плавные оттенки, защитный слой.</p></details>'+(cfg.method===zi&&cfg.format!=='10x15'?'<p class="notice" role="status">Размер и цену сублимации уточнит сотрудник.</p>':'')+(cfg.individual?'':num(zh,'Экземпляров каждого фото'))+extras+(more?'<h2>Размещение</h2>'+choice('framing',[[zx,'Целиком','с полями'],['По формату с обрезкой','По формату','с обрезкой']]):'')+(easy?'':'<label class="check"><input type="checkbox" data-config="individual" '+(cfg.individual?'checked':'')+'>Индивидуальное количество каждого фото</label>');
 }else if(service==='id'){
-h+=hero('id','Стоимость комплекта','450 ₽','Из вашего снимка, без новой съёмки')+'<h2>Комплект</h2>'+choice('idFormat',Object.entries(M.idFormats).map(([k,v])=>[k,v[0],v[1]+' шт.']))+num(zh,'Комплектов')+'<p class="notice">Прямой взгляд, ровные плечи, мягкий свет, без фильтров. Для паспорта РФ — без изменения внешности. Новая съёмка в FotoMag отдельно: 750 / 850 ₽.</p>';
+h+=hero('id','Стоимость комплекта','450 ₽','Из вашего снимка, без новой съёмки')+'<h2>Комплект</h2>'+choice('idFormat',Object.entries(M.idFormats).map(([k,v])=>[k,v[0],v[1]+' шт.']))+num(zh,'Комплектов')+zt+'Паспорт РФ — без изменения внешности. Съёмка отдельно: 750 / 850 ₽.</p>';
 }else if(service===z4){
 h+='<h2>Формат обычной бумаги</h2>'+choice('docFormat',[['A4','А4','210 × 297 мм'],['A3','А3','297 × 420 мм']])+'<h2>Цветность</h2>'+choice('color',M.enums.color) +num(zh,'Экземпляров каждого документа')+extras+(more?'<h2>Стороны печати</h2>'+choice('sides',M.enums.sides)+'<h2>Масштаб</h2>'+choice('scale',M.enums.scale)+'<label>Страницы<input data-config="pages" value="'+esc(qy(zo,cfg.pages))+'" maxlength="80" placeholder="Например, 1,3–5"'+qz(zo)+'>'+q10(zo)+'<small id="pro-pages-help">Пусто — все страницы. Листы считаем отдельно для каждой копии.</small></label>'+num('lam','Ламинация '+cfg.docFormat+' (листов)',0)+'<small>'+(cfg.docFormat==='A4'?money(M.prices.lamA4)+' за лист':'A3 — цену уточним')+'</small>':'');
-}else if(service===za){h+=q14()+num(zh,'Количество кружек')+(files.some(f=>f.url)?'<div class="panel"><b>Фото для нанесения</b><div class="mugmock"><img src="'+esc(files.find(f=>f.url).url)+'" alt="Демонстрация фотографии"></div><small>Схема, не производственный макет.</small></div>':'')}
+}else if(service===za){h+=q14()+num(zh,'Количество кружек')+(files.some(f=>f.url)?panel+'<b>Фото для нанесения</b><div class="mugmock"><img src="'+esc(files.find(f=>f.url).url)+'" alt="Демонстрация фотографии"></div><small>Схема, не производственный макет.</small></div>':'')}
 else if(service==='gifts'){h+=select('gift','Изделие',[['','Выберите изделие'],...M.gifts()])+num(zh,z1i)}
 else h+=num(zh,z1i);
-if(easy)return h+'<p class="fine">Файлы — на следующем этапе.</p><div id="pro-quote-slot">'+qo()+z3+b('easyPro','Расширенный заказ',z7)+b('easyAll','Все услуги',z7);
+if(easy)return h+fine+'Файлы — на следующем этапе.</p><div id="pro-quote-slot">'+qo()+z3+b('easyPro','Расширенный заказ',z7)+b('easyAll','Все услуги',z7);
 if((service===z2||service==='id')&&files.some(f=>f.url)){
 if(!files[q1]?.url)q1=files.findIndex(f=>f.url);
 h+='<section class="panel" aria-labelledby="preview-title"><h2 id="preview-title">Предпросмотр печати</h2><p id="preview-file-label">Файл '+(q1+1)+' из '+files.length+': '+esc(files[q1].file.name)+'</p><div class="preview-picker" role="group" aria-label="Выбор исходника для предпросмотра">'+files.map((f,i)=>f.url?b('previewFile',String(i+1),'chip '+(i===q1?ze:''),'data-index="'+i+z5+(i===q1)+'" aria-label="Показать файл '+(i+1)+': '+esc(f.file.name)+'"'):'').join('')+'</div><canvas id="crop-preview" width="300" height="300" aria-label="Предварительный вид отпечатка" aria-describedby="preview-file-label preview-help"></canvas><p class="fine" id="preview-help">'+(service===z2?'Общее размещение для всех снимков: '+esc(cfg.framing)+'. ':'')+'Поля или обрезка — схема. Оригиналы и тираж не меняются.</p></section>';
 }
-if(service===z2&&cfg.individual&&q2){h+='<p class="notice">Количество восстановлено по прежнему порядку. Сверьте его с заново выбранными фотографиями.</p>'+b('confirmCopies','Подтверждаю соответствие количества снимкам',z1)}
+if(service===z2&&cfg.individual&&q2){h+=zt+'Количество восстановлено по прежнему порядку. Сверьте его с заново выбранными фотографиями.</p>'+b('confirmCopies','Подтверждаю соответствие количества снимкам',z1)}
 h+=zr+fileList()+'</div><label>Пожелания (по желанию)<textarea data-config="notes" maxlength="500" rows="3" placeholder="Комментарий сотруднику">'+esc(cfg.notes)+z9;
 h+='<div id="pro-quote-slot">'+qo()+z3;
 return h;
@@ -277,7 +277,7 @@ return '<article class="cartline">'+(m?(m.image?'<img src="../../'+esc(m.image)+
 function cartScreen(){
 const t=M.totals(cart);
 return heading('Ваша корзина','Состав заказа.')+'<div class="quote">Предварительная сумма<strong>'+esc(price(t))+zw+cart.length+' позиций · итог подтвердит сотрудник</small></div>'+
-cart.map((r,i)=>cardLine(r,i,true)).join('')+(!cart.length?'<p>Пока нет позиций.</p>':'')+b('new','+ Добавить услугу',z1)+'<p class="fine">Смешанный заказ — одно задание сотруднику.</p>';
+cart.map((r,i)=>cardLine(r,i,true)).join('')+(!cart.length?'<p>Пока нет позиций.</p>':'')+b('new','+ Добавить услугу',z1)+fine+'Смешанный заказ — одно задание сотруднику.</p>';
 }
 function review(){
 const t=M.totals(cart),p=M.transferable(cart);
@@ -293,10 +293,10 @@ const p=delivery(),opened=qp();
 const routes=p.mode===zc?[zc,z19,'bot']:[z19,'bot'];
 if(!routes.includes(channel))channel=routes[0];
 const text='<label>Готовое описание<textarea id="pro-order-text" readonly rows="'+(easy?4:9)+'">'+esc(easy?easyText():M.orderText(cart))+z9+b('copy','1. Скопировать задание',z1);
-return heading('Выберите способ','Выберите канал. Оплата после согласования.')+(easy?'<p>'+esc(q6(service,cfg))+(service===z4&&cfg.lam?z17+cfg.lam:'')+zl:'')+
+return heading('Выберите способ',!easy&&cart.some(r=>r.service==='id')?'Фото на документы. Дождитесь реквизитов в чате. Переведите согласованную сумму и обязательно пришлите туда чек. Помощник проверит оплату и пришлёт готовое фото.':'Выберите канал. Оплата после согласования.')+(easy?'<p>'+esc(q6(service,cfg))+(service===z4&&cfg.lam?z17+cfg.lam:'')+zl:'')+
 (p.mode===zc?'':zt+esc(p.reason)+' Ничего ещё не отправлено.</p>')+
 '<div class="routegrid">'+routes.map(k=>zq+(channel===k?ze:'')+'" data-route="'+k+z5+(channel===k)+'">'+({direct:easy?'В магазине':'Файлы в AGFA',human:'Сотрудник',bot:'Бот'}[k])+zk).join('')+z3+
-(channel===zc?'<div class="panel"><h2>Через форму FotoMag</h2><p>'+(easy?'Wi-Fi AGFA. Подтвердите и выберите файлы.':'AGFA переносит параметры. Вложения выберите заново и проверьте количество.')+zl+b('transfer',easy?'Выбрать файлы в AGFA':'Открыть форму в AGFA',zb,!opened?'':zd)+(opened?'<p class="notice">Форма уже открывалась. Проверьте предыдущую вкладку и квитанцию.</p>'+b('reopen','Предыдущая заявка проверена — разрешить переход',z1):'')+z3+(easy?'':text):'<div class="panel"><h2>'+ (channel===z19?'Передать сотруднику':'Бот FotoMag')+'</h2><p>Скопируйте задание и прикрепите файлы в чате.</p>'+text+'<h3>2. Откройте канал и отправьте задание</h3>'+channelLinks(channel)+'<p class="fine">Заявка не принята до ответа сотрудника или бота.</p></div>');
+(channel===zc?panel+'<h2>Через форму FotoMag</h2><p>'+(easy?'Wi-Fi AGFA. Подтвердите и выберите файлы.':'AGFA переносит параметры. Вложения выберите заново и проверьте количество.')+zl+b('transfer',easy?'Выбрать файлы в AGFA':'Открыть форму в AGFA',zb,!opened?'':zd)+(opened?zt+'Форма уже открывалась. Проверьте предыдущую вкладку и квитанцию.</p>'+b('reopen','Предыдущая заявка проверена — разрешить переход',z1):'')+z3+(easy?'':text):panel+'<h2>'+ (channel===z19?'Передать сотруднику':'Бот FotoMag')+'</h2><p>Скопируйте задание и прикрепите файлы в чате.</p>'+text+'<h3>2. Откройте канал и отправьте задание</h3>'+channelLinks(channel)+fine+'Заявка не принята до ответа сотрудника или бота.</p></div>');
 }
 function drawPreview(){
 const c=$('#crop-preview'),f=files[q1];
