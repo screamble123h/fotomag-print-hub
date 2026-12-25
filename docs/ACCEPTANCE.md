@@ -452,3 +452,9 @@ PR №35 объединён в `13b73ccf2c309c1581280654359353031ecc2dd6`; об�
 
 ## FM-SITE-MAPS-MAX-20261222 — уточнение владельца
 - В отдельной странице перехода из карт MAX вместо WhatsApp, полный утверждённый личный URL, порядок MAX / Telegram / VK / email. Остальные сценарии без изменений. Требуется обязательный CI, проверка публикации и настройка обеих карточек.
+
+## FM-ID-GUIDE-20261225 — фото на документы из дома
+- База 6caf7c7, ветка work/id-photo-guide-20261225, отдельная копия D:/FotoMag_Site_Orders_ID_20261225. Цель — показать результат до выбора файла и объяснить передачу фото.
+- Добавлены два WebP с вымышленной моделью, шаги съёмки и отправки, подсказка на этапе выбора файла. Без клиентских фото и изменения цен. В entry_links проверяются пример, три шага, раскрытие с клавиатуры и перенос всех трёх форматов в корзину.
+- Подготовлено к проверке. Критерии выпуска — обязательный CI, совпадение статической сборки и опубликованных файлов. Реальные заявки и печать не входят в проверку оформления.
+- Local check at fa3b487 with regenerated release stamps on DESKTOP-P6L7HTI: PASS entry-links for 3 formats and 450 RUB, keyboard navigation, 320/360/390/430/768/1366 px at 100% and 125% text, no horizontal overflow in service dialog, images decoded. PASS public site, inventory 198, initial 109870 B, app 139640 B. Release evidence in D:/FotoMag_Site_Orders_Control/FM-ID-GUIDE-20261225. CI and deployment pending.
