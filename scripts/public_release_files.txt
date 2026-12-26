@@ -9,6 +9,8 @@ assets/fm.svg
 assets/fotomag_logo_official.svg
 assets/home-approved.webp
 assets/home-v5.css
+assets/id-fast.css
+assets/id-fast.js
 assets/id-pair.webp
 assets/id-steps.webp
 assets/manrope-cyrillic-ext.woff2
