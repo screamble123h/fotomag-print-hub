@@ -27,7 +27,21 @@
 .id-layout .format-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
 #id-fast .id-manual{background:none;border:0;text-decoration:underline;padding:4px;color:#49433b}
 .id-fast-lan [hidden]{display:none}
-.id-fast-lan .upload-picker{min-height:44px;padding:8px}
+.id-fast-lan>label.upload-picker{min-height:44px;padding:6px;border:1px solid #ddd;background:white;border-radius:10px}
 .id-fast-lan .upload-picker small,.id-fast-lan .upload-picker-symbol{display:none}
 .id-fast-lan .upload-contact-extra{margin-top:8px}
 .id-fast-lan details>input,.id-fast-lan details>textarea{width:100%;margin-bottom:10px}
+.id-layout .format-option{flex-direction:column;gap:3px}
+.id-fast-lan{gap:5px;margin:6px 0}
+.id-fast-lan #upload-files-summary{display:none}
+.id-fast-lan #upload-format-field .sheet-note{margin:4px 0;font-size:.81rem;line-height:1.35}
+.id-fast-lan .upload-consent+p{margin:2px 0 3px;line-height:1.4;font-size:.85rem}
+.id-fast-lan .upload-picker strong{font-size:.875rem}
+.id-fast-lan #upload-file-list{grid-row:2}
+.id-fast-lan .upload-preview{margin:0;padding:4px 0 0}
+.id-fast-lan .upload-preview small{line-height:1.28}
+.id-fast-lan .upload-preview img{max-height:86px}
+.id-fast-lan .upload-small{margin:0}
+.upload-intro:has(+.id-fast-lan){margin-bottom:6px}
+.upload-intro:has(+.id-fast-lan) h3{margin:0;font-size:1.22rem}
+.upload-intro:has(+.id-fast-lan) p[hidden]{display:none}

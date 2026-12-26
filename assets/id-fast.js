@@ -2,7 +2,7 @@
 const get = id => document.getElementById(id);
 const style = document.createElement('link');
 style.rel = 'stylesheet';
-style.href = 'assets/id-fast.css';
+style.href = 'assets/id-fast.css?v=24022d51ca875adf';
 document.head.append(style);
 const local = location.origin === 'https://fotomag-izhevsk.dynv6.net:8443' &&
   document.querySelector('meta[name="fotomag-upload-api"]')?.content.replace(/\/$/, '') === location.origin;
@@ -14,7 +14,7 @@ const node = (tag, cls, text) => {
   return el;
 };
 function quality(dim, format) {
-  if (!dim) return 'Не удалось проверить резкость. Убедитесь, что лицо хорошо видно.';
+  if (!dim) return 'Предпросмотр недоступен. Убедитесь, что лицо хорошо видно.';
   const [w,h] = sizes[format];
   return Math.round(25.4 * Math.min(dim[0]/w, dim[1]/h)) < 150
     ? 'Низкое разрешение. Переснимите фото при хорошем свете или выберите оригинал без сжатия.' : '';
@@ -37,11 +37,17 @@ function compact(form, dim) {
   }
   contact.hidden = kind.hidden = true;
   form.classList.add('id-fast-lan');
+  const review = get('upload-review-box');
+  review.open = false;
+  const picker = form.querySelector('.upload-picker strong');
+  const originalLabel = picker.textContent;
+  picker.textContent = 'Добавить ещё фото';
   heading.textContent = '3. Отправьте заказ';
   const format = get('upload-format');
   const refresh = () => {
     const warning = quality(dim, format.value);
-    note.textContent = warning || 'Фото добавлено. Проверьте размер и подтвердите согласие.';
+    note.textContent = warning;
+    note.hidden = !warning;
     note.classList.toggle('id-warning', Boolean(warning));
   };
   refresh();
@@ -52,6 +58,10 @@ function compact(form, dim) {
     reset.disconnect();
     format.removeEventListener('change', refresh);
     kind.hidden = false;
+    note.hidden = false;
+    review.open = true;
+    picker.textContent = originalLabel;
+    form.classList.remove('id-fast-lan');
     heading.textContent = title;
     note.textContent = copy;
     note.classList.remove('id-warning');
