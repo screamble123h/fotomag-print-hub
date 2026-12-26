@@ -254,7 +254,62 @@ class Audit:
                 self.local_delivery_profile = None
         assert time.monotonic() - started < 15.0, "load-resilience exceeded its bounded duration"
 
+    def fast_portrait(self):
+        tiny = {"name":"tiny.png", "mimeType":"image/png", "buffer":neutral_png(90,115)}
+        photo = {"name":"portrait.png", "mimeType":"image/png", "buffer":neutral_png()}
+        with self.session(360) as (_, page):
+            page.add_init_script("""Object.defineProperties(navigator, {
+              canShare:{value:data=>data.files.length===1},
+              share:{value:async data=>{
+                window.portrait = [data.files[0].name, data.text];
+                if (!window.retry) throw new DOMException('Cancel','AbortError');
+              }}
+            })""")
+            page.goto(PUBLIC + "#order450")
+            picker = page.locator("#id-photo-file")
+            picker.set_input_files(tiny)
+            expect(page.locator("#id-fast .id-warning")).to_contain_text("Переснимите")
+            page.locator('[data-format="3x4"]').click()
+            send = page.locator("#id-fast .id-action:visible")
+            send.click()
+            expect(page.locator("#id-fast .id-alert")).to_contain_text("отменена")
+            assert page.evaluate("window.portrait") == ["tiny.png", "Фото на документы 3×4 см, 6 шт. — 450 ₽"]
+            page.evaluate("window.retry=true")
+            picker.set_input_files(photo)
+            expect(page.locator("#id-fast .id-file")).to_be_visible()
+            expect(page.locator("#id-fast .id-warning")).to_have_count(0)
+            send.press("Enter")
+            expect(page.locator("#id-fast .id-alert")).to_contain_text("Дождитесь ответа")
+            assert page.evaluate("window.portrait[0]") == "portrait.png"
+            page.get_by_role("button", name="Убрать", exact=True).click()
+            expect(page.locator("#id-fast .id-file")).to_be_hidden()
+        with self.session() as (_, page):
+            page.add_init_script("Object.defineProperty(navigator,'share',{value:undefined})")
+            page.goto(PUBLIC + "#order450")
+            picker = page.locator("#id-photo-file")
+            picker.set_input_files(dict(photo, buffer=b"broken"))
+            expect(page.locator("#id-fast .id-alert")).to_contain_text("не открылось")
+            picker.set_input_files(photo)
+            page.get_by_role("button", name="3. Выбрать чат").click()
+            expect(page.locator("#id450-bot-max")).to_be_focused()
+        with self.session() as (_, page):
+            page.goto(LAN + "#order450")
+            page.locator('[data-format="4x6"]').click()
+            page.locator("#id-photo-file").set_input_files(tiny)
+            expect(page.locator("#upload-file-list li")).to_have_count(1)
+            expect(page.locator("#upload-file-list")).to_contain_text("tiny.png")
+            expect(page.locator("#upload-format")).to_have_value("4x6")
+            expect(page.locator(".upload-intro")).to_contain_text("Переснимите")
+            expect(page.locator("#upload-consent")).not_to_be_checked()
+            page.go_back()
+            page.locator("#id-photo-file").set_input_files(photo)
+            expect(page.locator("#id-fast .id-alert")).to_contain_text("уже есть заявка")
+            page.locator("#id450-upload").click()
+            expect(page.locator("#upload-file-list li")).to_have_count(1)
+            expect(page.locator("#upload-file-list")).to_contain_text("tiny.png")
+
     def entry_links(self):
+        self.fast_portrait()
         for format_value, kit in (("35x45", 8), ("3x4", 6), ("4x6", 4)):
             with self.session() as (_, page):
                 page.goto(PUBLIC, wait_until="domcontentloaded")

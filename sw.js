@@ -8,7 +8,7 @@ const LEGACY_NAME = 'fotomag-versioned-code:' + SCOPE.pathname;
 const retiredShells = new Set();
 const PAGES = new Set(['index.html', 'mugs.html', 'souvenirs.html', 'privacy.html']);
 const CODE = new Set([
-  'app-shell.css', 'home-v5.css', 'app-shell.js', 'direct-upload.js', 'upload-preview.js', 'upload-preview.css', 'order-session.js',
+  'id-fast.js', 'id-fast.css', 'app-shell.css', 'home-v5.css', 'app-shell.js', 'direct-upload.js', 'upload-preview.js', 'upload-preview.css', 'order-session.js',
   'client-tools.js', 'print-options.js', 'mugs.css', 'mug-product.js', 'mugs.js', 'souvenirs.css', 'souvenirs.js', 'mug-catalog.json'
 ].map(file => 'assets/' + file));
 const MEDIA = [
