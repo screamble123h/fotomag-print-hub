@@ -1,6 +1,17 @@
 (() => {
 'use strict';
 
+const sheet=document.getElementById('sheet-body');
+function quickPortrait(){
+ const box=document.getElementById('id-fast');
+ if(!box)return;
+ import(new URL('assets/id-fast.js?v=d6060620b4bcf490',document.baseURI)).then(m=>m.mount(box)).catch(()=>{
+   box.textContent='Быстрый заказ недоступен. Используйте форму ниже.';
+ });
+}
+new MutationObserver(quickPortrait).observe(sheet,{childList:true});
+quickPortrait();
+
 function updateDraftLinks() {
 const direct = document.getElementById('resume-order');
 direct.hidden = !window.FotoMagOrderSession?.read();

@@ -34,8 +34,7 @@ window.FotoMagPreviewReady=true;U()?.refreshPreviews?.();}).catch(()=>{window.Fo
 if(!U()) throw new Error('Upload unavailable');}).catch(error=>{
 uploadErrors++;uploadScriptPromise=null;throw error;});}
 Promise.resolve(uploadScriptPromise).then(()=>{
-if(sequence===uploadViewId && active==='upload' && sheet.open)
-U()?.onView();}).catch(()=>{
+if(sequence===uploadViewId && active==='upload' && sheet.open){U()?.onView();sheetBody.dispatchEvent(new Event('fm-upload-ready'))}}).catch(()=>{
 const note=sheetBody.querySelector('#upload-availability');if(sequence===uploadViewId && note){
 note.textContent='Форма не загрузилась. Повторите попытку.';get('upload-recheck').textContent='Загрузить форму ещё раз';}
 });}
