@@ -1,6 +1,6 @@
 /* Public static storefront only. Never cache order data, file uploads or API responses. */
 'use strict';
-const SHELL_REVISION = '5238fc6db4a6338c';
+const SHELL_REVISION = '7eab813f0b44c194';
 const SCOPE = new URL(self.registration.scope);
 const CACHE_PREFIX = 'fotomag-public:' + SCOPE.pathname + ':';
 const CACHE_NAME = CACHE_PREFIX + SHELL_REVISION;

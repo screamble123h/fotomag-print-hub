@@ -144,7 +144,8 @@ export function mount(box) {
   chat.target = '_blank';
   chat.rel = 'noopener noreferrer';
   const tools = node('div','id-tools');
-  const copy = get('copy-order450');
+  const copy = get('copy-order450').cloneNode(true);
+  copy.removeAttribute('id');
   copy.textContent = 'Скопировать текст заказа';
   tools.append(chat,copy,node('p','id-tip','Ссылка открывает чат без фото. Прикрепите оригинал и проверьте текст перед отправкой.'));
   let personal, selected;
@@ -208,6 +209,7 @@ export function mount(box) {
     tip.classList.toggle('id-warning', !!message);
     tip.textContent = message;
     copy.textContent = 'Скопировать текст заказа';
+    copy.dataset.copy = payload().text;
     updateLink();
     status.textContent = selected ? 'Размер изменён. Отправьте актуальный текст заказа.' : '';
   }

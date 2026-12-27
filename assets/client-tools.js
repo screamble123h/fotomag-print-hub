@@ -5,7 +5,7 @@ const sheet=document.getElementById('sheet-body');
 function quickPortrait(){
  const box=document.getElementById('id-fast');
  if(!box)return;
- import(new URL('assets/id-fast.js?v=c00ea5002fbd9390',document.baseURI)).then(m=>m.mount(box)).catch(()=>{
+ import(new URL('assets/id-fast.js?v=acfdb9cb60a7efc9',document.baseURI)).then(m=>m.mount(box)).catch(()=>{
    box.textContent='Быстрый заказ недоступен. Используйте форму ниже.';
  });
 }

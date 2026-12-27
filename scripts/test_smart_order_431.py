@@ -274,6 +274,8 @@ class Audit:
             send.click()
             page.get_by_role("button", name="Напрямую", exact=True).click()
             page.locator(".id-options button",has_text="Telegram").click()
+            expect(page.locator("#copy-order450")).to_be_visible()
+            expect(page.locator(".id-tools [data-copy]")).to_have_attribute("data-copy","Фото на документы 3×4 см, 6 шт. — 450 ₽")
             assert page.locator(".id-chat").get_attribute("href").startswith("https://t.me/Gug18aa?text=")
             expect(page.locator("#id-fast .id-alert")).to_contain_text("отменена")
             assert page.evaluate("window.portrait") == ["tiny.png", "Фото на документы 3×4 см, 6 шт. — 450 ₽"]
