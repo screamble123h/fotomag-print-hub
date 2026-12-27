@@ -253,6 +253,7 @@ class Audit(BaseAudit):
         with self.session() as (_, page):
             page.goto(PUBLIC, wait_until="domcontentloaded")
             page.locator("#quick-id-photo").click()
+            page.locator("#id-extras summary").click()
             page.locator('[data-format="4x6"]').click()
             page.locator('#sheet-body a[href*="assets/smart-order/index.html"]').click()
             page.wait_for_function("() => Boolean(window.FMProState)")
@@ -328,6 +329,7 @@ class Audit(BaseAudit):
         with self.session() as (context, page):
             page.goto(PUBLIC, wait_until="domcontentloaded")
             page.locator("#quick-id-photo").click()
+            page.locator("#id-extras summary").click()
             page.locator('[data-format="4x6"]').click()
             link = page.locator('#sheet-body a[href*="assets/smart-order/index.html"]')
             # Open the actual rendered link in a separate tab. Some Chromium

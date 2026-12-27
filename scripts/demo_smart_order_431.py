@@ -379,6 +379,7 @@ def classes(module):
             with self.session() as (_, page):
                 page.goto(module.PUBLIC, wait_until="load")
                 self.step(page, route, "Открыть фото на документы", "#quick-id-photo")
+                self.step(page, route, "Открыть помощь и другие варианты заказа", "#id-extras summary")
                 self.step(page, route, "Выбрать 40×60 мм", '[data-format="4x6"]')
                 self.step(page, route, "Открыть Smart Order", '#sheet-body a[href*="assets/smart-order/index.html"]')
                 page.wait_for_function("() => Boolean(window.FMProState)")
