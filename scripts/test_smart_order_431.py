@@ -272,6 +272,9 @@ class Audit:
             page.locator('[data-format="3x4"]').click()
             send = page.locator("#id-fast .id-action:visible")
             send.click()
+            page.get_by_role("button", name="Напрямую", exact=True).click()
+            page.locator(".id-options button",has_text="Telegram").click()
+            assert page.locator(".id-chat").get_attribute("href").startswith("https://t.me/Gug18aa?text=")
             expect(page.locator("#id-fast .id-alert")).to_contain_text("отменена")
             assert page.evaluate("window.portrait") == ["tiny.png", "Фото на документы 3×4 см, 6 шт. — 450 ₽"]
             page.evaluate("window.retry=true")
@@ -279,6 +282,9 @@ class Audit:
             expect(page.locator("#id-fast .id-file")).to_be_visible()
             expect(page.locator("#id-fast .id-warning")).to_have_count(0)
             send.press("Enter")
+            page.get_by_role("button", name="Через бота", exact=True).press("Enter")
+            page.locator(".id-options button",has_text="MAX").press("Enter")
+            expect(page.locator(".id-chat")).to_have_attribute("href",page.locator("#id450-bot-max").get_attribute("href"))
             expect(page.locator("#id-fast .id-alert")).to_contain_text("Дождитесь ответа")
             assert page.evaluate("window.portrait[0]") == "portrait.png"
             page.get_by_role("button", name="Убрать", exact=True).click()
@@ -290,8 +296,18 @@ class Audit:
             picker.set_input_files(dict(photo, buffer=b"broken"))
             expect(page.locator("#id-fast .id-alert")).to_contain_text("не открылось")
             picker.set_input_files(photo)
-            page.get_by_role("button", name="3. Выбрать чат").click()
-            expect(page.locator("#id450-bot-max")).to_be_focused()
+            page.get_by_role("button", name="3. Оформить заказ").click()
+            for mode in ("Через бота","Напрямую"):
+                page.get_by_role("button", name=mode, exact=True).click()
+                for label,key in [("MAX","max"),("Telegram","tg"),("ВКонтакте","vk")]:
+                    page.locator(".id-options button",has_text=label).click()
+                    expect(page.locator(".id-chat")).to_be_focused()
+                    dest = page.locator(".id-chat").get_attribute("href")
+                    bot = page.locator("#id450-bot-"+key).get_attribute("href")
+                    assert dest == bot if mode=="Через бота" else dest.split("?")[0] in (ROOT/"assets/map-contact.html").read_text(encoding="utf-8")
+            for width in (360,390,430,768,1366):
+                page.set_viewport_size({"width":width,"height":844})
+                assert page.locator("#id-fast").evaluate("el=>el.scrollWidth<=el.clientWidth+1")
         with self.session() as (_, page):
             page.goto(LAN + "#order450")
             page.locator('[data-format="4x6"]').click()

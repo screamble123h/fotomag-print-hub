@@ -4,6 +4,11 @@
   const raw = (params.get('service') || '').trim().normalize('NFC');
   const service = raw.length <= 120 && /^[\p{L}\p{N}\s.,:;()«»"№+&/×–—-]+$/u.test(raw) && !/[\r\n\t]/.test(raw) ? raw : '';
   const src = params.get('source');
+  if (src === '2gis' && /^фото на документы$/iu.test(service)) {
+    location.href = '../index.html?source=2gis#order450';
+    return;
+  }
+  if (src === '2gis' && !raw) document.getElementById('portrait-order').hidden = false;
   const source = src === '2gis' ? '2ГИС' : src === 'yandex' ? 'Яндекс Карты' : '';
   const title = service || 'Услуги FotoMag';
   const draft = ['Здравствуйте! Хочу уточнить условия по услуге FotoMag.', service && 'Услуга: ' + service, source && 'Обращение из: ' + source].filter(Boolean).join('\n');
