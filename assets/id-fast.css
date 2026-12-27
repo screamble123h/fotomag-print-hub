@@ -45,3 +45,10 @@
 .upload-intro:has(+.id-fast-lan){margin-bottom:6px}
 .upload-intro:has(+.id-fast-lan) h3{margin:0;font-size:1.22rem}
 .upload-intro:has(+.id-fast-lan) p[hidden]{display:none}
+
+.id-options{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:5px;margin-top:8px}
+#id-fast .id-options button,#id-fast .id-chat{color:#191919;background:#f6f6f6;border:1px solid #ccc;border-radius:12px;padding:8px 2px;font-size:.86rem;overflow-wrap:anywhere}
+#id-fast .id-options button[aria-pressed=true]{background:#fff3bf;border-color:#191919;box-shadow:inset 0 0 0 1px #191919}
+#id-fast .id-chat{display:block;background:#191919;color:white;text-align:center;padding:13px 6px;margin:8px 0;font-weight:700}
+#id-fast .id-tools button{width:100%;font-size:.85rem}
+.id-old-panel[hidden]{display:none!important}
