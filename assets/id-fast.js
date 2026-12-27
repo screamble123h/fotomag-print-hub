@@ -2,7 +2,7 @@
 const get = id => document.getElementById(id);
 const style = document.createElement('link');
 style.rel = 'stylesheet';
-style.href = 'assets/id-fast.css?v=24022d51ca875adf';
+style.href = 'assets/id-fast.css?v=d0be5c91ca1853ba';
 document.head.append(style);
 const local = location.origin === 'https://fotomag-izhevsk.dynv6.net:8443' &&
   document.querySelector('meta[name="fotomag-upload-api"]')?.content.replace(/\/$/, '') === location.origin;
@@ -121,10 +121,70 @@ export function mount(box) {
   const tip = node('p','id-tip');
   const status = node('p','id-alert');
   status.setAttribute('role','status');
-  const send = button('3. Отправить заказ', submit, 'id-action');
-  const manual = button('Открыть список чатов FotoMag', fallback);
-  manual.className = 'id-manual';
-  box.append(input,pick,preview,tip,send,status,manual);
+  const send = button('3. Оформить заказ', () => {
+    routes.hidden = false;
+    bot.focus();
+    routes.scrollIntoView({block:'nearest'});
+  }, 'id-action');
+  const routes = node('div','id-routes');
+  const modes = node('div','id-options');
+  const bot = button('Через бота', () => choose(false));
+  const direct = button('Напрямую', () => choose(true));
+  modes.append(bot,direct);
+  const channels = node('div','id-options');
+  const targets = ['max','tg','vk'].map(key => [
+    get('id450-bot-'+key).textContent, key,
+    get('screen-personal').content.querySelector('#direct-'+key).href
+  ]);
+  const title = get('id-bot-title');
+  const panel = title.nextElementSibling;
+  title.hidden = panel.hidden = panel.nextElementSibling.hidden = true;
+  panel.classList.add('id-old-panel');
+  const chat = node('a','id-chat');
+  chat.target = '_blank';
+  chat.rel = 'noopener noreferrer';
+  const tools = node('div','id-tools');
+  const copy = get('copy-order450').cloneNode(true);
+  copy.removeAttribute('id');
+  copy.textContent = 'Скопировать текст заказа';
+  tools.append(chat,copy,node('p','id-tip','Ссылка открывает чат без фото. Прикрепите оригинал и проверьте текст перед отправкой.'));
+  let personal, selected;
+  function choose(mode) {
+    personal = mode;
+    selected = null;
+    bot.setAttribute('aria-pressed',String(!mode));
+    direct.setAttribute('aria-pressed',String(mode));
+    channels.hidden = false;
+    tools.hidden = true;
+    for (const b of channels.children) b.setAttribute('aria-pressed','false');
+    status.textContent = supported ? (mode
+      ? 'В меню «Поделиться» выберите личный чат FotoMag. В Telegram — @Gug18aa. Если чата нет, отмените выбор и откройте ссылку.'
+      : 'В меню «Поделиться» выберите бота FotoMag. Если его нет, отмените выбор и откройте ссылку.') : 'Выберите мессенджер. Оригинал нужно будет прикрепить вручную.';
+    routes.scrollIntoView({block:'nearest'});
+  }
+  function updateLink() {
+    if (!selected) return;
+    const [label,key,url] = selected;
+    chat.href = personal ? url + (key === 'tg' ? '?text='+encodeURIComponent(payload().text) : '') : get('id450-bot-'+key).href;
+    chat.textContent = 'Открыть '+(personal ? 'личный чат' : 'бота')+' в '+label;
+  }
+  for (const target of targets) {
+    const b = button(target[0], () => {
+      if (busy) return;
+      selected = target;
+      for (const other of channels.children) other.setAttribute('aria-pressed',String(other === b));
+      updateLink();
+      tools.hidden = false;
+      if (supported) submit();
+      else {
+        status.textContent = 'Скопируйте текст, откройте чат и прикрепите оригинал вручную.';
+        chat.focus();
+      }
+    });
+    channels.append(b);
+  }
+  routes.append(modes,channels,tools);
+  box.append(input,pick,preview,tip,send,routes,status);
   let file, dim, url, busy, supported, seq = 0;
   const format = () => body.querySelector('[data-format][aria-pressed=true]').dataset.format;
   const payload = () => ({files:[file],text:get('copy-order450').dataset.copy});
@@ -134,7 +194,9 @@ export function mount(box) {
     file = url = dim = null;
     input.value = '';
     preview.replaceChildren();
-    preview.hidden = manual.hidden = true;
+    preview.hidden = routes.hidden = channels.hidden = tools.hidden = true;
+    selected = null;
+    for (const b of modes.children) b.setAttribute('aria-pressed','false');
     pick.hidden = pick.disabled = false;
     send.hidden = true;
     tip.classList.remove('id-warning');
@@ -146,28 +208,24 @@ export function mount(box) {
     const message = quality(dim, format());
     tip.classList.toggle('id-warning', !!message);
     tip.textContent = message;
-    status.textContent = supported
-      ? 'Выберите чат FotoMag и подтвердите отправку. Проверьте, что видны фото и размер.'
-      : 'В чате прикрепите оригинал и укажите размер.';
-  }
-  function fallback() {
-    const link = get('id450-bot-max');
-    link.focus({preventScroll:true});
-    link.closest('.fm-panel').previousElementSibling.scrollIntoView({block:'start'});
+    copy.textContent = 'Скопировать текст заказа';
+    copy.dataset.copy = payload().text;
+    updateLink();
+    status.textContent = selected ? 'Размер изменён. Отправьте актуальный текст заказа.' : '';
   }
   async function submit() {
     if (!file || busy) return;
-    if (!supported) return fallback();
+    if (!supported) return;
     busy = send.disabled = true;
     const token = seq;
     try {
       await navigator.share(payload());
-      if (seq === token) status.textContent = 'Проверьте фото и размер в чате. Дождитесь ответа FotoMag.';
+      if (seq === token) status.textContent = 'Проверьте фото и размер в чате. Дождитесь ответа FotoMag. После перевода пришлите чек в этот же чат.';
     } catch (e) {
       if (seq !== token) return;
       const cancel = e.name === 'AbortError';
-      status.textContent = cancel ? 'Отправка отменена. Можно повторить.' : 'Откройте чат ниже и прикрепите оригинал вручную.';
-      manual.hidden = false;
+      status.textContent = cancel ? 'Отправка отменена. Можно повторить.' : 'Не удалось открыть меню отправки.';
+      routes.scrollIntoView({block:'nearest'});
     } finally { busy = send.disabled = false; }
   }
   input.addEventListener('change', async () => {
@@ -209,8 +267,6 @@ export function mount(box) {
     send.hidden = preview.hidden = false;
     try { supported = navigator.share && navigator.canShare?.(payload()); }
     catch { supported = false; }
-    send.textContent = supported ? '3. Отправить заказ' : '3. Выбрать чат';
-    manual.hidden = !supported;
     refresh();
     if (local && retained()) status.textContent = 'В форме уже есть заявка. Откройте её ниже или отправьте новый снимок в чат отдельно.';
     send.focus({preventScroll:true});
