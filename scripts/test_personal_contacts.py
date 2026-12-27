@@ -93,9 +93,13 @@ def check_service_entries(page):
         select_format(page, "3x4" if key == "4x6" else "4x6")
         select_format(page, key)
         caption = f"Фото на документы {label}, {count} шт. — 450 ₽"
+        if page.locator("#id-extras:not([open])").count():
+            page.locator("#id-extras summary").click()
         page.locator("#copy-order450").click()
         expect(page.locator("#copy-order450")).to_have_text("Скопировано ✓")
         assert page.evaluate("navigator.clipboard.readText()") == caption, label
+        if page.locator("#id-extras:not([open])").count():
+            page.locator("#id-extras summary").click()
         page.locator("#id450-personal").click()
         check_service_context(page, label, count)
         close_sheet(page)
@@ -125,6 +129,8 @@ def check_history(page, url):
     page.goto(url)
     page.locator("#quick-id-photo").click()
     select_format(page, "4x6")
+    if page.locator("#id-extras:not([open])").count():
+        page.locator("#id-extras summary").click()
     page.locator("#id450-personal").click()
     check_service_context(page, "4×6 см", 4, copy=False)
     page.go_back()
@@ -166,6 +172,8 @@ def check_reload_context(page, url):
     page.reload()
     expect(page.locator('[data-format="4x6"]')).to_have_attribute("aria-pressed", "true")
     expect(page.locator("#id-format-summary")).to_contain_text("4×6 см — 4 фото")
+    if page.locator("#id-extras:not([open])").count():
+        page.locator("#id-extras summary").click()
     page.locator("#id450-personal").click()
     check_service_context(page, "4×6 см", 4, copy=False)
     page.reload()
@@ -197,6 +205,8 @@ def check_reload_context(page, url):
         page.locator(tile).click()
         if kind == "id450":
             select_format(page, "4x6")
+        if kind == "id450" and page.locator("#id-extras:not([open])").count():
+            page.locator("#id-extras summary").click()
         page.locator(selector).click()
         wait_for_upload(page)
         page.reload()
@@ -266,6 +276,8 @@ def check_upload_ui(page, url):
         page.locator(tile).click()
         if kind == "id450":
             select_format(page, "35x45")
+        if kind == "id450" and page.locator("#id-extras:not([open])").count():
+            page.locator("#id-extras summary").click()
         page.locator(selector).click()
         wait_for_upload(page)
         expect(page.locator("#upload-kind")).to_have_value(kind)
@@ -297,6 +309,8 @@ def check_draft_lifetime(page, url):
     close_sheet(page)
     page.locator("#quick-id-photo").click()
     select_format(page, "4x6")
+    if page.locator("#id-extras:not([open])").count():
+        page.locator("#id-extras summary").click()
     page.locator("#id450-upload").click()
     wait_for_upload(page)
     expect(page.locator("#upload-kind")).to_have_value("documents")
@@ -321,6 +335,8 @@ def check_draft_lifetime(page, url):
     close_sheet(page)
     page.locator("#quick-id-photo").click()
     select_format(page, "4x6")
+    if page.locator("#id-extras:not([open])").count():
+        page.locator("#id-extras summary").click()
     page.locator("#id450-upload").click()
     wait_for_upload(page)
     expect(page.locator("#upload-kind")).to_have_value("id450")
@@ -387,6 +403,8 @@ def check_fallback_destination(page, url):
     page.goto(url)
     page.locator("#quick-id-photo").click()
     select_format(page, "3x4")
+    if page.locator("#id-extras:not([open])").count():
+        page.locator("#id-extras summary").click()
     page.locator("#id450-upload").click()
     wait_for_upload(page)
     page.locator("#upload-name").fill("Частное имя")
@@ -467,6 +485,8 @@ def check_public_handoff(browser):
             page.locator("#quick-documents" if kind == "documents" else "#quick-id-photo").click()
             if key:
                 select_format(page, key)
+            if kind == "id450" and page.locator("#id-extras:not([open])").count():
+                page.locator("#id-extras summary").click()
             page.locator("button.upload-service-cta" if kind == "documents" else "#id450-upload").click()
         wait_for_upload(page)
         # The click and completed onView already precede this synchronous capture.
@@ -495,6 +515,8 @@ def check_public_handoff(browser):
     close_sheet(page)
     page.locator("#quick-id-photo").click()
     select_format(page, "4x6")
+    if page.locator("#id-extras:not([open])").count():
+        page.locator("#id-extras summary").click()
     page.locator("#id450-upload").click()
     wait_for_upload(page)
     expect(page.locator("#upload-kind")).to_have_value("documents")
@@ -510,6 +532,8 @@ def check_public_handoff(browser):
     close_sheet(page)
     page.locator("#quick-id-photo").click()
     select_format(page, "4x6")
+    if page.locator("#id-extras:not([open])").count():
+        page.locator("#id-extras summary").click()
     page.locator("#id450-upload").click()
     wait_for_upload(page)
     assert page.evaluate("window.__opened.length") == 3

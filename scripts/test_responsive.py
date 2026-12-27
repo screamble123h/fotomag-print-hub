@@ -118,6 +118,7 @@ def check_text_enlargement(page, url):
     assert after >= before * 1.95, f"Text size did not enlarge: {before} -> {after}"
     check_home_layout(page)
     page.locator("#quick-id-photo").click()
+    page.locator("#id-extras summary").click()
     assert_sheet_layout(page, '[data-format="35x45"]', '[data-format="3x4"]',
                         '[data-format="4x6"]', "#id450-personal", "#id450-upload")
     page.locator("#id450-personal").click()
